@@ -59,9 +59,14 @@ test.describe('dashboard at a 360px viewport', () => {
     await expect(trigger).toHaveAttribute('aria-expanded', 'true');
     await expect(dialog.getByRole('button', { name: 'Close navigation' })).toBeFocused();
 
-    // Tab cycles inside the panel: close -> Overview -> Sign out -> close.
+    // Tab cycles inside the panel:
+    // close -> Switch organization -> Overview -> Team -> Sign out -> close.
+    await page.keyboard.press('Tab');
+    await expect(dialog.getByRole('button', { name: 'Switch organization' })).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(dialog.getByRole('link', { name: 'Overview' })).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(dialog.getByRole('link', { name: 'Team' })).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(dialog.getByRole('button', { name: 'Sign out' })).toBeFocused();
     await page.keyboard.press('Tab');

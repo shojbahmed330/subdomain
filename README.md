@@ -8,24 +8,29 @@ Multi-tenant SaaS for publishing customer websites on their own subdomains
 > root domain and the dashboard origin both come from validated environment
 > configuration, so renaming the product or moving domains is a config change only.
 
-## Status: Phase 1, Step 1.3
+## Status: Phase 2, Step 2.2
 
-Steps 1.1 (app foundation), 1.2 (Supabase control-plane foundation) and 1.3
-(authentication) are complete. This is still **not a product**:
+Phase 1 (Steps 1.1-1.4) is complete. Phase 2 is in progress:
 
-- **Control plane (1.2):** `supabase/` local config, `public.profiles` migration, signup
-  trigger, strict RLS policies, generated database types, typed browser client and
-  profile data-access helpers. **Built and verified locally.**
+- **Control plane (1.2, 2.1):** `supabase/` local config, `profiles`, `organizations`,
+  `organization_members`, `invitations`, `platform_admins`, signup triggers, strict RLS
+  policies, DB-enforced RBAC, generated database types and typed browser client.
+  **Built and verified locally and in CI.**
 - **Authentication (1.3):** email sign-up, sign-in, sign-out, password reset and an
   email-confirmation / recovery callback. `/dashboard` is guarded by `ProtectedRoute`.
+- **Organizations and teams (2.2):** organization switcher, team management page
+  (`/dashboard/team`), invitations with a working accept flow
+  (`/invitations/:token` + `accept_invitation` RPC), typed API layer with TanStack Query.
   **Built and verified against the local Supabase stack.**
-- **Not built yet:** sites, domains, deploys, billing, roles/organizations (Phase 2) and
-  CI (Step 1.4). **No demo data, charts, counters or success messages** — nothing is faked.
+- **Not built yet:** sites, domains, deploys, billing, plan limits/audit log (Steps 2.3-2.4)
+  and hosted Supabase deployment. **No demo data, charts, counters or success messages** —
+  nothing is faked.
 - A full local Supabase stack (Docker) is required for database work **and for
   `pnpm test:e2e`**; see [Supabase local development](#supabase-local-development).
 
 Planned but unbuilt navigation items (Sites, Domains, Deploys, Billing) render as
 disabled text labelled **Coming soon**; they are not links and cannot be navigated to.
+Team is enabled and routes to `/dashboard/team`.
 
 ## Requirements
 
@@ -115,7 +120,7 @@ src/
   app/           providers (TanStack Query), app-level config context, router, app shells
   components/    cross-feature components (ErrorBoundary) and ui/ primitives (Button, Badge)
   config/        Zod-validated environment (env.ts) and product constants (app.ts)
-  features/      feature slices: auth/, landing/, dashboard/, errors/, profile/ (typed data access)
+  features/      feature slices: auth/, organizations/, landing/, dashboard/, errors/, profile/
   lib/           helpers (cn) and supabase/ (typed browser client)
   routes/        route path constants
   styles/        Tailwind entry point and design tokens
@@ -208,6 +213,22 @@ foundation:
   via an `AFTER INSERT` trigger; fetch the row with a follow-up `SELECT` rather than
   `INSERT ... RETURNING`, because the owner membership is created by that trigger
 
+The third migration, `20261215120000_add_accept_invitation_rpc.sql`, adds:
+
+- `public.accept_invitation(p_token)` — security-definer RPC that validates the token
+  (pending, not expired, email matches the caller's JWT email), inserts the membership
+  row (`on conflict do nothing`) and stamps `accepted_at`; execute granted to
+  `authenticated` only
+- `public.get_invitation_preview(p_token)` — limited, token-scoped details for the public
+  `/invitations/:token` page (organization name, role, inviter email, expiry/expired,
+  accepted state, `is_member`); never returns the invitee email or tokens
+- `public.list_organization_members(p_org_id)` — member list (profile email/full_name +
+  role) for members of that organization only (profiles RLS still hides other profiles)
+- An `invitations` DELETE policy for organization owners/admins (used by "Revoke")
+- A fix to `ensure_personal_organization`: the slug base is trimmed **after** truncation,
+  so email local parts whose 25th character is `-` no longer produce an invalid `--` slug
+  that failed the slug CHECK (previously signup succeeded without a personal organization)
+
 After changing the schema, regenerate the committed types:
 
 ```bash
@@ -265,6 +286,50 @@ main.tsx → App → ErrorBoundary → AppConfigProvider → AppProviders
   clears the session and performs a full navigation to `/` so all client state is reset.
 - Sign-up also creates the `public.profiles` row through the existing
   `handle_new_user` trigger (verified in e2e).
+
+## Organizations and teams
+
+- **`OrganizationProvider`** (`src/features/organizations/OrganizationProvider.tsx`) is
+  mounted inside `AuthProvider` for the whole app. It fetches `listMyOrganizations()` only
+  when a user is signed in, exposes `organizations`, `activeOrganization`, `isLoading`,
+  `error`, `switchOrganization(orgId)` and `refreshOrganizations()`. Only the active
+  organization **id** is stored in `localStorage` under `livocal:active-org-id`; if the
+  stored id no longer exists the provider falls back to the personal organization, then
+  to the first organization.
+- **Switcher** (`OrganizationSwitcher`): shows the active organization + role, lists all
+  memberships with role badges, switches on click, and has an inline "Create
+  organization" form (it creates the org via the API, refreshes memberships and switches
+  to it). It sits in the desktop sidebar and the mobile drawer.
+- **Team page** (`/dashboard/team`): organization name, the viewer's role, members with
+  role badges, and RBAC-aware controls:
+  - owners: role select with `member`/`admin`/`owner`, remove, invite, revoke; the last
+    owner's controls are disabled;
+  - admins: role select limited to `member`/`admin`, remove for non-owner rows, invite,
+    revoke — no owner-promotion/owner-row controls;
+  - members: read-only member list with the message "Only admins can invite members".
+    UI rules are cosmetic: RLS and the Step 2.1 triggers are the enforcement.
+    Pending invitations (owner/admin) can be revoked. After creating an invitation the page
+    shows the invite link (built from `VITE_DASHBOARD_URL`) with a copy button.
+- **Invitation links:** `<VITE_DASHBOARD_URL>/invitations/<token>`. The token is a 64-char
+  hex path segment (not a query string); analytics must exclude `/invitations/*`. The
+  page is public: anonymous visitors see the organization/role/inviter/expiry and links
+  to **Sign in to accept** / **Create account** that preserve the invitation path in
+  router state (`location.state.from`) through the existing auth flow. Signed-in users
+  accept via the `accept_invitation` RPC, which creates the membership row; the page then
+  refreshes organizations, switches to the joined organization and redirects to
+  `/dashboard`. Already-member, already-accepted, expired, wrong-email and invalid-token
+  states each render a readable message with a link to `/dashboard`.
+- **API layer:** every organization/member/invitation call lives in
+  `src/features/organizations/api.ts` (typed browser client only, no service_role);
+  components never call `supabase.from()` / `supabase.rpc()` directly. Errors are mapped
+  to user-friendly messages (trigger errors, RLS `42501`, invitation RPC errors, network
+  and unknown). Forms use React Hook Form + Zod (`schemas.ts`); members/invitations
+  queries use TanStack Query, and mutations invalidate the affected queries.
+- **Local testing with two users:** `tests/e2e/team.spec.ts` creates real users through
+  the local sign-up API, creates a team organization, sends an invitation, signs in as the
+  second user in a separate browser context, accepts the link and checks the membership
+  row through the public API. `pnpm verify:tenancy` covers the `accept_invitation` RPC
+  (wrong email, invalid token, expired, already accepted, valid accept + membership row).
 
 ## Design system
 
@@ -344,7 +409,14 @@ merging" and select the `ci` check.
 - Error screens never echo supplied values, and the error boundary never prints raw
   error text to users (details go to the console).
 - Components never call `supabase.auth` directly: all auth calls go through
-  `src/features/auth/api.ts`.
+  `src/features/auth/api.ts`; organization/member/invitation calls go through
+  `src/features/organizations/api.ts`.
 - Passwords, tokens and full session objects are never logged or manually persisted.
-- Roles, organizations and tenant-scoped permissions are **PLANNED** for Phase 2; today
-  every authenticated user is simply a user with their own profile row.
+- Invitation tokens are secret bearer values: never log them, keep them out of query
+  strings (the invite route is `/invitations/:token`), and exclude `/invitations/*` from
+  analytics or session-replay tools.
+- `platform_admins` has no RLS policies and no privileges for `anon`/`authenticated`;
+  never query it from the browser.
+- Roles, organizations and tenant-scoped permissions are Phase 2 work. Tenancy schema,
+  RBAC and the organization/team UI are BUILT (Steps 2.1-2.2); plan limits and audit log
+  are PLANNED (Step 2.4).

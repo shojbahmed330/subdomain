@@ -12,6 +12,8 @@ import { DashboardOverview } from '@/features/dashboard/DashboardOverview';
 import { NotFoundPage } from '@/features/errors/NotFoundPage';
 import { RouteErrorPage } from '@/features/errors/RouteErrorPage';
 import { LandingPage } from '@/features/landing/LandingPage';
+import { InvitationPage } from '@/features/organizations/InvitationPage';
+import { TeamPage } from '@/features/organizations/TeamPage';
 import { ROUTES } from '@/routes/paths';
 
 /**
@@ -34,6 +36,7 @@ export const appRoutes: RouteObject[] = [
       { path: 'forgot-password', element: <ForgotPasswordPage /> },
       { path: 'reset-password', element: <ResetPasswordPage /> },
       { path: 'auth/callback', element: <AuthCallbackPage /> },
+      { path: 'invitations/:token', element: <InvitationPage /> },
       {
         path: 'dashboard',
         element: (
@@ -41,7 +44,10 @@ export const appRoutes: RouteObject[] = [
             <DashboardLayout />
           </ProtectedRoute>
         ),
-        children: [{ index: true, element: <DashboardOverview /> }],
+        children: [
+          { index: true, element: <DashboardOverview /> },
+          { path: 'team', element: <TeamPage /> },
+        ],
       },
       { path: '*', element: <NotFoundPage /> },
     ],

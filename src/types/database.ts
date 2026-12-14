@@ -161,12 +161,37 @@ export type Database = {
       [_ in never]: never;
     };
     Functions: {
+      accept_invitation: { Args: { p_token: string }; Returns: string };
       ensure_personal_organization: {
         Args: { target_user_id: string; user_email: string; user_full_name: string };
         Returns: string;
       };
+      get_invitation_preview: {
+        Args: { p_token: string };
+        Returns: {
+          accepted_at: string;
+          expires_at: string;
+          inviter_email: string;
+          is_expired: boolean;
+          is_member: boolean;
+          organization_id: string;
+          organization_name: string;
+          role: string;
+        }[];
+      };
       is_org_admin: { Args: { org_id: string }; Returns: boolean };
       is_org_member: { Args: { org_id: string }; Returns: boolean };
+      list_organization_members: {
+        Args: { p_org_id: string };
+        Returns: {
+          email: string;
+          full_name: string;
+          joined_at: string;
+          membership_id: string;
+          role: string;
+          user_id: string;
+        }[];
+      };
     };
     Enums: {
       [_ in never]: never;

@@ -4,6 +4,7 @@ import {
   Globe2,
   LayoutDashboard,
   Network,
+  Users,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -29,6 +30,7 @@ export type DashboardNavItem = NavLinkItem | NavComingSoonItem;
 
 export const dashboardNavItems: readonly DashboardNavItem[] = [
   { label: 'Overview', icon: LayoutDashboard, to: ROUTES.dashboard },
+  { label: 'Team', icon: Users, to: ROUTES.team },
   { label: 'Sites', icon: Globe2, comingSoon: true },
   { label: 'Domains', icon: Network, comingSoon: true },
   { label: 'Deploys', icon: GitBranch, comingSoon: true },

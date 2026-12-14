@@ -6,7 +6,10 @@ import { AppConfigProvider } from '@/app/app-config-provider';
 import { appRoutes } from '@/app/router';
 import type { AppConfig } from '@/config/env';
 import { AuthContext, type AuthContextValue } from '@/features/auth/auth-context';
+import { OrganizationContext } from '@/features/organizations/organization-context';
+import type { OrganizationContextValue } from '@/features/organizations/organization-context';
 import { createAuthValue } from './auth/test-auth';
+import { createOrganizationValue } from './organizations/test-organization';
 
 export const testConfig: AppConfig = Object.freeze({
   environment: 'development',
@@ -19,6 +22,8 @@ export const testConfig: AppConfig = Object.freeze({
 export interface RenderAtPathOptions {
   /** Overrides for the auth context (defaults to a signed-out, settled session). */
   readonly auth?: Partial<AuthContextValue>;
+  /** Overrides for the organization context (defaults to one personal org as owner). */
+  readonly organization?: Partial<OrganizationContextValue>;
 }
 
 /** Mounts the real route table in memory at the given path. */
@@ -32,7 +37,9 @@ export function renderAtPath(path: string, options: RenderAtPathOptions = {}): R
     <AppConfigProvider config={testConfig}>
       <QueryClientProvider client={queryClient}>
         <AuthContext.Provider value={createAuthValue(options.auth)}>
-          <RouterProvider router={router} />
+          <OrganizationContext.Provider value={createOrganizationValue(options.organization)}>
+            <RouterProvider router={router} />
+          </OrganizationContext.Provider>
         </AuthContext.Provider>
       </QueryClientProvider>
     </AppConfigProvider>,

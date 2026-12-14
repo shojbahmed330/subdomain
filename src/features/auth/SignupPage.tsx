@@ -1,13 +1,14 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
-import { Link, useNavigate } from 'react-router';
+import { Link, useLocation, useNavigate } from 'react-router';
 
 import { Alert } from '@/components/ui/Alert';
 import { Button } from '@/components/ui/Button';
 import { TextField } from '@/components/ui/TextField';
 import { useAuth } from '@/features/auth/auth-context';
 import { AuthShell } from '@/features/auth/AuthShell';
+import { readRedirectFromState } from '@/features/auth/redirect';
 import { signUpSchema, type SignUpValues } from '@/features/auth/schemas';
 import { ROUTES } from '@/routes/paths';
 
@@ -16,6 +17,8 @@ const LINK_CLASS = 'font-medium text-accent underline-offset-4 hover:underline';
 export function SignupPage() {
   const { signUp } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const redirectTo = readRedirectFromState(location.state);
   const [formError, setFormError] = useState<string | null>(null);
   const [confirmationEmail, setConfirmationEmail] = useState<string | null>(null);
 
@@ -42,7 +45,7 @@ export function SignupPage() {
       return;
     }
 
-    await navigate(ROUTES.dashboard, { replace: true });
+    await navigate(redirectTo, { replace: true });
   };
 
   if (confirmationEmail !== null) {
@@ -52,7 +55,7 @@ export function SignupPage() {
         footer={
           <p>
             Already confirmed?{' '}
-            <Link to={ROUTES.login} className={LINK_CLASS}>
+            <Link to={ROUTES.login} state={{ from: redirectTo }} className={LINK_CLASS}>
               Sign in
             </Link>
           </p>
@@ -73,7 +76,7 @@ export function SignupPage() {
       footer={
         <p>
           Already have an account?{' '}
-          <Link to={ROUTES.login} className={LINK_CLASS}>
+          <Link to={ROUTES.login} state={{ from: redirectTo }} className={LINK_CLASS}>
             Sign in
           </Link>
         </p>

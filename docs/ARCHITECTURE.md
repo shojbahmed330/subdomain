@@ -18,14 +18,14 @@ Two hard constraints shape every plane below:
 
 ## 2. Planes
 
-| Plane         | Responsibility                                          | Technology                                                                 | Status                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| ------------- | ------------------------------------------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Dashboard SPA | Operator UI: overview, sites, domains, deploys, billing | React, Vite, TypeScript, Tailwind, React Router, TanStack Query, RHF + Zod | **BUILT**: shell, routing, tokens, env validation, error handling, auth pages, AuthProvider and ProtectedRoute. Screens for sites/domains/deploys/billing are **PLANNED**                                                                                                                                                                                                                                                                   |
-| Control plane | Tenancy, auth, metadata, jobs, RLS, consent/audit       | Supabase (Postgres, Auth, RLS, Storage, Edge Functions)                    | **BUILT**: `profiles` table + auth flows (email sign-up/sign-in/sign-out/password reset), tenancy schema (`organizations`, `organization_members`, `invitations`, `platform_admins`) with RLS, DB-enforced RBAC and personal-org trigger, generated types, typed browser client. Tenancy **UI** (org switcher, team, invitations) is **PLANNED** for Steps 2.2-2.3; other tables (sites, domains, plans) and Edge Functions are **PLANNED** |
-| Build plane   | Pull a customer's site, install, build, store artefacts | Cloudflare Workers, Containers, Queues, R2                                 | **PLANNED**                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| Serving plane | Serve published sites on subdomains and custom domains  | Cloudflare Workers, R2, KV                                                 | **PLANNED**                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| Edge/DNS      | Wildcard DNS, custom-domain validation, certificates    | Cloudflare                                                                 | **PLANNED**                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| CI            | Typecheck, lint, format, unit tests, build, e2e, RLS    | GitHub Actions                                                             | **BUILT**: `.github/workflows/ci.yml` — one sequential `ci` job on push/PR to `main`; local Supabase stack provisioned on the runner                                                                                                                                                                                                                                                                                                        |
+| Plane         | Responsibility                                          | Technology                                                                 | Status                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| ------------- | ------------------------------------------------------- | -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Dashboard SPA | Operator UI: overview, sites, domains, deploys, billing | React, Vite, TypeScript, Tailwind, React Router, TanStack Query, RHF + Zod | **BUILT**: shell, routing, tokens, env validation, error handling, auth pages, AuthProvider and ProtectedRoute, organization switcher, team management page, invitation acceptance page. Screens for sites/domains/deploys/billing are **PLANNED**                                                                                                                                                                                                                                                    |
+| Control plane | Tenancy, auth, metadata, jobs, RLS, consent/audit       | Supabase (Postgres, Auth, RLS, Storage, Edge Functions)                    | **BUILT**: `profiles` table + auth flows (email sign-up/sign-in/sign-out/password reset), tenancy schema (`organizations`, `organization_members`, `invitations`, `platform_admins`) with RLS, DB-enforced RBAC and personal-org trigger, generated types, typed browser client. Tenancy **UI** (org switcher, team management, invitations) is **BUILT** for Steps 2.1-2.2; plan limits and audit log are **PLANNED** for Step 2.4; other tables (sites, domains) and Edge Functions are **PLANNED** |
+| Build plane   | Pull a customer's site, install, build, store artefacts | Cloudflare Workers, Containers, Queues, R2                                 | **PLANNED**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| Serving plane | Serve published sites on subdomains and custom domains  | Cloudflare Workers, R2, KV                                                 | **PLANNED**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| Edge/DNS      | Wildcard DNS, custom-domain validation, certificates    | Cloudflare                                                                 | **PLANNED**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| CI            | Typecheck, lint, format, unit tests, build, e2e, RLS    | GitHub Actions                                                             | **BUILT**: `.github/workflows/ci.yml` â€” one sequential `ci` job on push/PR to `main`; local Supabase stack provisioned on the runner                                                                                                                                                                                                                                                                                                                                                                |
 
 The dashboard talks to Supabase Auth (`/auth/v1`) and PostgREST (`/rest/v1`) on the local
 Supabase stack when a user signs in, signs up, resets a password or loads their profile. No
@@ -36,7 +36,7 @@ build or serving plane exists yet, and no hosted Supabase project is configured.
 ```text
 src/
   app/                 composition root
-    App.tsx            error boundary → config provider → query provider → router
+    App.tsx            error boundary â†’ config provider â†’ query provider â†’ router
     router.tsx         route table (exported for tests) + browser router
     providers.tsx      QueryClientProvider (one client per app instance)
     query-client.ts    documented TanStack Query defaults
@@ -47,6 +47,7 @@ src/
     app.ts             product constants (name, tagline)
   features/
     auth/              AuthProvider, ProtectedRoute, auth API boundary, schemas, pages
+    organizations/     OrganizationProvider, OrganizationSwitcher, TeamPage, InvitationPage, api, schemas
     landing/           public page
     dashboard/         layout, nav model, mobile drawer, account/sign-out, overview screen
     errors/            not-found, route error, configuration error
@@ -67,7 +68,7 @@ tests/{unit,e2e}/
 
 ### Dependency direction
 
-`app` → `features` → `components`/`lib` → `config`. `config/env.ts` is the only module
+`app` â†’ `features` â†’ `components`/`lib` â†’ `config`. `config/env.ts` is the only module
 allowed to read `import.meta.env` (enforced by `no-restricted-syntax` in `eslint.config.js`).
 Paths use the `@/` alias mapped to `src/`.
 
@@ -83,8 +84,8 @@ branch on failure.
 1. `index.html` loads `src/main.tsx`.
 2. `readEnv(import.meta.env)` validates the five `VITE_*` variables with Zod.
 3. On failure: `ConfigErrorScreen` lists variable names and the failed rule (never values).
-4. On success: `App` mounts `ErrorBoundary` → `AppConfigProvider` → `AppProviders`
-   (`QueryClientProvider` → `AuthProvider`) → `RouterProvider`.
+4. On success: `App` mounts `ErrorBoundary` â†’ `AppConfigProvider` â†’ `AppProviders`
+   (`QueryClientProvider` â†’ `AuthProvider`) â†’ `RouterProvider`.
 5. Routes: `/` landing, `/login`, `/signup`, `/forgot-password`, `/reset-password`,
    `/auth/callback`; `/dashboard` wrapped in `ProtectedRoute`; `*` not found.
 
@@ -92,11 +93,11 @@ branch on failure.
 
 ```text
 AuthProvider (session in memory, subscribes to onAuthStateChange)
-      │ exposes: user, session, isLoading, signIn, signUp, signOut, resetPassword
-      ▼
-ProtectedRoute ── isLoading → <AuthLoading/> (no flash of /login)
-      ├─ user === null → <Navigate to="/login" state={{ from: location }} />
-      └─ user exists   → <DashboardLayout/> → DashboardAccount (email + Sign out)
+      â”‚ exposes: user, session, isLoading, signIn, signUp, signOut, resetPassword
+      â–¼
+ProtectedRoute â”€â”€ isLoading â†’ <AuthLoading/> (no flash of /login)
+      â”œâ”€ user === null â†’ <Navigate to="/login" state={{ from: location }} />
+      â””â”€ user exists   â†’ <DashboardLayout/> â†’ DashboardAccount (email + Sign out)
 ```
 
 - **API boundary:** `src/features/auth/api.ts` is the only module that calls
@@ -132,7 +133,7 @@ One migration, `supabase/migrations/20261214120000_create_profiles.sql`, defines
 control-plane object.
 
 ```text
-auth.users (1) ──cascade delete── (1) public.profiles
+auth.users (1) â”€â”€cascade deleteâ”€â”€ (1) public.profiles
                                       id uuid pk, email, full_name, avatar_url,
                                       created_at, updated_at
                                       RLS: SELECT / UPDATE where auth.uid() = id
@@ -163,16 +164,16 @@ dashboard and run against Supabase Auth. Tenancy schema, RLS and RBAC are **BUIL
 team management, invitations) is **PLANNED** for Steps 2.2-2.3, and tables such as sites,
 domains and plans are **NOT BUILT**.
 
-## 6. Tenancy: organizations, RBAC and invitations (BUILT: schema + RLS; UI PLANNED)
+## 6. Tenancy: organizations, RBAC, invitations and team UI (BUILT)
 
 Migration `supabase/migrations/20261215090000_create_tenancy.sql`. Every table in this and
 later phases that belongs to a tenant carries `organization_id`.
 
 ```text
-organizations (1) ──< organization_members >── (1) auth.users
-       │                      role: owner | admin | member
-       ├──< invitations (email, role admin|member, token, expires_at, accepted_at)
-       └── platform_admins (user_id → auth.users; no RLS policies, service_role only)
+organizations (1) â”€â”€< organization_members >â”€â”€ (1) auth.users
+       â”‚                      role: owner | admin | member
+       â”œâ”€â”€< invitations (email, role admin|member, token, expires_at, accepted_at)
+       â””â”€â”€ platform_admins (user_id â†’ auth.users; no RLS policies, service_role only)
 ```
 
 **Tables**
@@ -188,7 +189,7 @@ organizations (1) ──< organization_members >── (1) auth.users
   `accepted_at is null`, index on `lower(email)` (token is indexed by its UNIQUE
   constraint).
 - `platform_admins`: `user_id` PK, `granted_at`. Privileges revoked from `anon` and
-  `authenticated`, RLS enabled with **no policies** → only `service_role`/`postgres` can
+  `authenticated`, RLS enabled with **no policies** â†’ only `service_role`/`postgres` can
   read or write.
 
 **Personal organization on signup**
@@ -233,7 +234,7 @@ full_name)` inside an exception block:
 - The last owner of an organization can be neither demoted nor deleted (`23514`). Cascade
   deletes from `organizations` or `auth.users` are allowed because the parent row is already
   gone when the trigger runs.
-- Members have no UPDATE/DELETE policy at all, so a member cannot change any role —
+- Members have no UPDATE/DELETE policy at all, so a member cannot change any role â€”
   self-promotion attempts affect zero rows.
 - `invitations_enforce_update` trigger: an invitee may only set `accepted_at`; every other
   column (including `role`) is immutable for non-admins, closing self-upgrade through
@@ -241,25 +242,97 @@ full_name)` inside an exception block:
 - Trusted SQL / `service_role` sessions (`auth.uid() is null`) bypass the actor checks but
   still keep the last-owner invariant.
 
-**Verification:** `pnpm verify:tenancy` (49 checks) and `pnpm verify:rls` (13 checks) run
+**Verification:** `pnpm verify:tenancy` (66 checks) and `pnpm verify:rls` (13 checks) run
 against the local stack and in CI.
 
-**Known gaps (Step 2.1 scope):** accepting an invitation marks `accepted_at` but does not
-create the membership row — the accept flow in Step 2.3 must create the membership
-server-side (Edge Function / service role) or via a future trigger. Deleting a user cascades
-memberships but leaves an orphaned personal organization (handled in a later account-deletion
-step). Organization deletion is service_role/cascade only.
+### Step 2.2 â€” organization/team frontend, API layer and invitation acceptance (BUILT)
+
+Migration `20261215120000_add_accept_invitation_rpc.sql`:
+
+- `public.accept_invitation(p_token text) returns uuid`: security definer, `search_path = ''`,
+  execute only for `authenticated`. Looks up the invitation by token, then raises distinct
+  errors for not found, already accepted, expired, or email mismatch (compares
+  `lower(email)` with the caller's JWT `email` claim). Inserts
+  `organization_members (organization_id, user_id, role)` with `on conflict do nothing`,
+  stamps `accepted_at = now()`, and returns the organization id. The membership insert runs
+  as the function owner, so the invitee does not need INSERT privileges on members.
+- `public.get_invitation_preview(p_token text)`: stable security-definer read granted to
+  `anon` and `authenticated`. Requires the 256-bit random token and returns only
+  organization name, role, inviter email, expiry/`is_expired`, `accepted_at`, and
+  `is_member` for the caller â€” never the invitee email or other tokens. Needed because
+  RLS intentionally hides invitation rows from anonymous visitors and non-admin users.
+- `public.list_organization_members(p_org_id uuid)`: security definer; raises `42501`
+  unless the caller is a member of that organization, then returns member rows joined with
+  `profiles` (email, full_name) â€” `profiles` RLS still restricts direct reads to the own
+  profile.
+- New `invitations` DELETE policy for organization owners/admins (and DELETE grant), so
+  "Revoke" deletes the pending invitation row. Existing policies are untouched.
+- `ensure_personal_organization` replaced (`create or replace`) to trim the slug base after
+  truncation; a local-part whose 25th character was `-` previously produced a `--` slug
+  that failed the slug CHECK and left the new user without a personal organization (signup
+  still succeeded and a warning was logged).
+
+Frontend (all calls go through `src/features/organizations/api.ts`, typed browser client
+only, no service_role):
+
+- **API layer:** `listMyOrganizations` (memberships joined with organizations, personal
+  first), `getOrganization`, `createOrganization` (client-generated URL-safe slug with
+  random suffix + retry on `23505`, INSERT without RETURNING then SELECT),
+  `listMembers`, `updateMemberRole`, `removeMember`, `createInvitation` (returns the token
+  once for the invite link), `listInvitations` (never selects tokens), `revokeInvitation`,
+  `acceptInvitation`, `getInvitationPreview`, `buildInvitationUrl` (from
+  `VITE_DASHBOARD_URL`). Results are a typed `{ ok, data } | { ok, error }` union;
+  PostgREST/trigger/RPC errors map to static user-facing messages (owner-only triggers,
+  last-owner, invitation RPC errors, `42501` RLS â†’ "You do not have permissionâ€¦",
+  network, unknown). Query helpers wrap the same functions for TanStack Query.
+- **OrganizationProvider:** mounted in `AppProviders` inside `AuthProvider` (so it is
+  available to the dashboard and the public invitation page, and only fetches when a user
+  is signed in). Reconciles the active organization from the stored id â†’
+  personal organization â†’ first organization, keeps a ref of the latest list so
+  `refreshOrganizations()` followed by `switchOrganization(newId)` (invitation accept)
+  works synchronously, and persists only the active id under `livocal:active-org-id`.
+- **OrganizationSwitcher:** disclosure popover in the sidebar and mobile drawer with role
+  badges, `aria-expanded`/`aria-controls`, Escape-to-close with focus restore, and an
+  inline "Create organization" form (React Hook Form + Zod).
+- **TeamPage (`/dashboard/team`):** members with role badges and controls based on the
+  viewer's role â€” owners get `member`/`admin`/`owner` selects and remove (disabled for the
+  last owner); admins get `member`/`admin` selects and remove only for non-owner rows;
+  members get a read-only list and "Only admins can invite members". Owners/admins see
+  the invite form, the generated invite link with copy button, and pending invitations
+  with revoke. Errors from triggers are shown as mapped messages.
+- **InvitationPage (`/invitations/:token`, public):** token in the path (excluded from
+  analytics by convention; documented in README). Uses `get_invitation_preview` to show
+  details and states: anonymous â†’ sign-in/sign-up links that carry the invitation path in
+  router state (`from`); authenticated pending â†’ "Accept invitation" (RPC â†’
+  refresh + switch + redirect to `/dashboard`); already a member â†’ "Open organization";
+  accepted / expired / unavailable â†’ message + link to `/dashboard`. Accepted invitation
+  links are plaintext in the URL path only for the invitee who received them; tokens are
+  never logged.
+- **Auth redirect preservation:** `SignupPage` now honours `location.state.from` (like
+  `LoginPage`), and the login/signup cross links carry it forward, so accepting an invite
+  works through the existing auth flow.
+- **RBAC UI rule:** controls are hidden/limited to avoid impossible actions, but the
+  database triggers from Step 2.1 remain the enforcement; UI never assumes bypass.
+
+**Known gaps (after Step 2.2):** deleting a user cascades memberships but leaves an
+orphaned personal organization (later account-deletion step). Organization deletion has no
+policy (service_role/cascade only). Person-to-person transfer of ownership only happens by
+promoting another member to `owner` from the Team page. Invitation preview reveals the
+organization name and inviter email to anyone holding the 256-bit token (by design).
+The personal-organization slug fix only affects new signups; users created before the fix
+in a local database without a personal organization keep their (empty) state until they
+create an organization.
 
 ## 7. Planned data flow (PLANNED)
 
 ```text
-Dashboard SPA ──HTTPS──▶ Supabase Auth ──JWT──▶ Postgres (RLS per tenant)
-      │                                        │
-      │                                        └─▶ jobs table / queue
-      ▼
-Edge Function (control plane) ──enqueue──▶ Build plane (isolated container)
-                                                │
-                                                └─▶ artefacts in R2 ──▶ Serving plane (Worker + KV)
+Dashboard SPA â”€â”€HTTPSâ”€â”€â–¶ Supabase Auth â”€â”€JWTâ”€â”€â–¶ Postgres (RLS per tenant)
+      â”‚                                        â”‚
+      â”‚                                        â””â”€â–¶ jobs table / queue
+      â–¼
+Edge Function (control plane) â”€â”€enqueueâ”€â”€â–¶ Build plane (isolated container)
+                                                â”‚
+                                                â””â”€â–¶ artefacts in R2 â”€â”€â–¶ Serving plane (Worker + KV)
 ```
 
 Open questions recorded for later steps (not decided here):
@@ -280,11 +353,11 @@ request targeting `main`. One sequential `ci` job keeps the pipeline simple and 
 same local Supabase stack serve both the Playwright suite and the RLS checks.
 
 ```text
-checkout → pnpm (12.27.0) → node (.nvmrc, cache: pnpm) → pnpm install --frozen-lockfile
-        → pnpm check (typecheck, lint, format, unit, build)
-        → supabase/setup-cli 3.6.0 → supabase start (+ REST health poll) → db reset --no-seed
-        → playwright install chromium → pnpm test:e2e → pnpm verify:rls → pnpm verify:tenancy
-        → upload playwright-report on failure → supabase stop --no-backup (always)
+checkout â†’ pnpm (12.27.0) â†’ node (.nvmrc, cache: pnpm) â†’ pnpm install --frozen-lockfile
+        â†’ pnpm check (typecheck, lint, format, unit, build)
+        â†’ supabase/setup-cli 3.6.0 â†’ supabase start (+ REST health poll) â†’ db reset --no-seed
+        â†’ playwright install chromium â†’ pnpm test:e2e â†’ pnpm verify:rls â†’ pnpm verify:tenancy
+        â†’ upload playwright-report on failure â†’ supabase stop --no-backup (always)
 ```
 
 - **No secrets:** the workflow only talks to the local Docker stack, so it also runs on
@@ -304,7 +377,7 @@ checkout → pnpm (12.27.0) → node (.nvmrc, cache: pnpm) → pnpm install --fr
 
 No Edge Functions, Workers, billing, uploads, analytics, demo data, or tables beyond
 `public.profiles`, `public.organizations`, `public.organization_members`,
-`public.invitations` and `public.platform_admins`. No tenancy UI in Step 2.1 (no
-organization switcher, team management or invitation screens). Authentication UI exists
-for email/password only (no OAuth, MFA or magic links). Anything not marked **BUILT** above
-is documentation of intent only.
+`public.invitations` and `public.platform_admins`. No plan limits/audit log yet (Step
+2.4) and no sites/domains tables yet. Authentication UI exists for email/password only
+(no OAuth, MFA or magic links). Anything not marked **BUILT** above is documentation of
+intent only.

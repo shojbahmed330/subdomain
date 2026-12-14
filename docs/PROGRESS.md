@@ -254,13 +254,13 @@ Shipped:
       invited role cannot be upgraded)
 - [x] Invitation tokens: 64-char hex from `extensions.gen_random_bytes(32)`; partial unique
       index on `(organization_id, lower(email))` where `accepted_at is null`
-- [x] `scripts/verify-tenancy-rls.mjs` + `pnpm verify:tenancy` (49 checks); existing
+- [x] `scripts/verify-tenancy-rls.mjs` + `pnpm verify:tenancy` (51 checks); existing
       `pnpm verify:rls` still passes (13 checks)
 - [x] `src/types/database.ts` regenerated with `pnpm supabase:types` and committed
 - [x] CI workflow runs `pnpm verify:tenancy` after `pnpm verify:rls` against the same
       local stack
 
-Verification evidence (run locally against the local stack; 49/49 PASS):
+Verification evidence (run locally against the local stack; 51/51 PASS):
 
 ```text
 PASS  user A has exactly one organization right after signup — rows=1
@@ -310,13 +310,104 @@ Known gaps / open questions:
 - No TypeScript data-access helpers for organizations were added (no UI in this step), so
   no new unit tests; existing 106 unit tests and 19 e2e tests are unchanged.
 
+## Step 2.2 — Organizations/team UI, API layer and invitation acceptance (complete)
+
+**Status: complete locally and in CI; plan limits / audit log (Step 2.4) and shell polish
+(Step 2.3) remain.** No hosted Supabase project was touched.
+
+Shipped:
+
+- [x] Migration `supabase/migrations/20261215120000_add_accept_invitation_rpc.sql`:
+      `accept_invitation(p_token)` (security definer, `search_path = ''`, execute only for
+      `authenticated`; validates pending/not-expired/email-match, inserts membership
+      `on conflict do nothing`, stamps `accepted_at`, returns organization id, distinct
+      errors for not found / already accepted / expired / email mismatch);
+      `get_invitation_preview(p_token)` (token-scoped limited fields for the public
+      invitation page, granted to anon + authenticated); `list_organization_members(p_org_id)`
+      (member-only member list joining profiles, since profiles RLS exposes only the own
+      row); `invitations` DELETE policy + grant for owners/admins (revoke);
+      `ensure_personal_organization` replaced to trim the slug base after truncation
+- [x] `src/types/database.ts` regenerated with the new RPC signatures
+- [x] `src/features/organizations/api.ts` — typed API for organizations, members,
+      invitations and acceptance, with mapped user-facing errors and TanStack Query
+      options
+- [x] `src/features/organizations/schemas.ts` — Zod schemas for create organization, invite
+      member, update role
+- [x] `OrganizationProvider` + `OrganizationContext`: loads memberships when authenticated,
+      persists only the active organization id (`livocal:active-org-id`), falls back to the
+      personal organization then the first organization, exposes `switchOrganization` and
+      `refreshOrganizations`
+- [x] `OrganizationSwitcher` in the dashboard sidebar and mobile drawer (role badges,
+      keyboard/Escape handling, inline create-organization form with API failure display)
+- [x] `TeamPage` at `/dashboard/team` with RBAC-aware controls (owner: all role changes and
+      remove; last owner's select/remove disabled; admin: member/admin options for non-owner
+      rows, no owner controls; member: read-only + "Only admins can invite members"),
+      pending invitations with revoke, invite form + invite link (copy button) built from
+      `VITE_DASHBOARD_URL`
+- [x] `InvitationPage` at `/invitations/:token` (public): details for anonymous visitors,
+      sign-in/sign-up preserving the invitation path via `location.state.from`, accept via
+      RPC → refresh + switch + redirect to `/dashboard`, already-member / accepted /
+      expired / invalid-token states with link to `/dashboard`; `SignupPage` now honours
+      `from` like `LoginPage`
+- [x] Dashboard overview shows the active organization + the user's role; navigation adds an
+      enabled **Team** link
+- [x] Unit tests `tests/unit/organizations/` (schema, API/error mapping, provider, switcher,
+      team page, invitation page); e2e `tests/e2e/team.spec.ts` (full invite → accept flow
+      with two users + membership assertion; owner/admin/member RBAC views; promote member)
+- [x] `scripts/verify-tenancy-rls.mjs` extended with 15 `accept_invitation` / preview /
+      member-list checks (the original 51 checks are unchanged)
+
+Verification evidence (final runs recorded in the Step 2.2 completion report):
+
+- `pnpm check` — typecheck, lint (`--max-warnings 0`), Prettier, Vitest (18 files, 176
+  tests), build
+- `pnpm test:e2e` — 23 Playwright tests pass (19 existing + 4 team tests)
+- `pnpm verify:rls` — 13/13 checks pass
+- `pnpm verify:tenancy` — 66/66 checks pass (51 original + 15 new)
+
+Design notes / deviations:
+
+- **Extra RPCs in the same migration:** `get_invitation_preview` (RLS hides invitations
+  from anonymous visitors; the public invite page needs org name/role/inviter/expiry) and
+  `list_organization_members` (profiles RLS only allows reading your own profile; the team
+  page needs member emails). Both are tightly scoped (token required; membership required)
+  and no existing table/policy/trigger was modified.
+- **Invitation revoke uses DELETE:** `invitations` had no DELETE grant/policy; a DELETE
+  policy for org owners/admins was added instead of introducing a `revoked_at` column
+  (matching the brief's preference for deletion).
+- **Slug generation for new team organizations is client-side** (URL-safe base from the
+  name + random hex suffix, retried on `23505`) because the schema has no server-side slug
+  generator for user-created organizations and Step 2.1 triggers were not to be modified.
+- **Slug bug fixed:** `ensure_personal_organization` trimmed hyphens before `left(..., 24)`
+  but not after; emails whose local part has `-` at position 25 produced a `--` slug that
+  failed the CHECK and (per the "signup must not fail" exception handler) logged a warning
+  and skipped the personal organization. `create or replace` in the Step 2.2 migration
+  trims again after truncation. Caught by the e2e team test creating such a user.
+- **`INSERT` without `RETURNING`** is used for organization creation (owner membership is
+  added by the AFTER INSERT trigger), then the row is selected by slug.
+
+Known gaps / open questions:
+
+- Accepting an invitation by a user who is already a member returns the organization id and
+  keeps the existing membership (`on conflict do nothing`); the UI detects this via
+  `is_member` from the preview and shows "You are already a member" instead of calling the
+  RPC.
+- Deleting a user leaves an orphaned personal organization (account-deletion step is out of
+  scope).
+- Invitation preview exposes organization name + inviter email to anyone holding the random
+  token (accepted design for public invite links).
+- No UI for transferring ownership other than promoting another member to owner; no
+  organization deletion UI (service_role/cascade only).
+- Local databases created before the slug fix keep any affected users without a personal
+  organization; fresh `supabase db reset` creates them correctly.
+
 ## Next steps (planned)
 
-- **Step 2.2/2.3 — Tenancy app layer + UI**: typed organization helpers, organization
-  context/switcher, team management and invitation flows (accept must provision membership
-  server-side), tenant-scoped screens.
-- **Later**: sites/domains tables with `organization_id`, hosted Supabase project +
-  `db push` under an explicit approval gate; build/serving planes; billing.
+- **Step 2.3/2.4 — Dashboard shell polish, plan limits and audit log**: remaining Phase 2
+  items; hosted Supabase project + `db push` under an explicit approval gate; sites/domains
+  tables later.
+- **Later**: build plane (isolated containers, queues, R2), serving plane (Workers, KV,
+  custom domains), billing.
 
 Planned planes (control, build, serving) and their open questions are tracked in
 [docs/ARCHITECTURE.md](ARCHITECTURE.md).

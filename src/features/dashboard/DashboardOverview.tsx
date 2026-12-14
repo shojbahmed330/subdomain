@@ -1,9 +1,17 @@
 import { useAppConfig } from '@/app/app-config-context';
+import { Alert } from '@/components/ui/Alert';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
+import { useOrganization } from '@/features/organizations/organization-context';
 
 export function DashboardOverview() {
   const { environment, sitesRootDomain, dashboardUrl } = useAppConfig();
+  const {
+    activeOrganization,
+    isLoading: orgLoading,
+    error: orgError,
+    refreshOrganizations,
+  } = useOrganization();
 
   return (
     <div className="mx-auto w-full max-w-3xl">
@@ -15,6 +23,49 @@ export function DashboardOverview() {
           deploys and billing are not built yet.
         </p>
       </header>
+
+      <section aria-labelledby="organization-title" className="mt-8">
+        <h2
+          id="organization-title"
+          className="text-sm font-semibold uppercase tracking-wide text-muted"
+        >
+          Active organization
+        </h2>
+
+        {orgLoading && activeOrganization === null ? (
+          <p role="status" className="mt-3 text-sm text-muted">
+            Loading organization…
+          </p>
+        ) : activeOrganization === null ? (
+          <div className="mt-3 space-y-3">
+            <Alert variant="error">
+              {orgError ?? 'No organization is available for your account.'}
+            </Alert>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                void refreshOrganizations();
+              }}
+            >
+              Try again
+            </Button>
+          </div>
+        ) : (
+          <dl className="mt-3 divide-y divide-line overflow-hidden rounded-2xl border border-line bg-surface/60">
+            <div className="flex flex-col gap-1 px-4 py-3 sm:flex-row sm:items-baseline sm:justify-between">
+              <dt className="text-sm text-muted">Organization</dt>
+              <dd className="text-sm font-medium text-ink">{activeOrganization.name}</dd>
+            </div>
+            <div className="flex flex-col gap-1 px-4 py-3 sm:flex-row sm:items-baseline sm:justify-between">
+              <dt className="text-sm text-muted">Your role</dt>
+              <dd>
+                <Badge>{activeOrganization.role}</Badge>
+              </dd>
+            </div>
+          </dl>
+        )}
+      </section>
 
       <section aria-labelledby="config-title" className="mt-8">
         <h2 id="config-title" className="text-sm font-semibold uppercase tracking-wide text-muted">

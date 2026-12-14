@@ -81,6 +81,14 @@ Every completion report must include:
   policies and no privileges for client roles: never query it from the browser.
 - Any new auth.users trigger that provisions tenant data must stay idempotent and must not
   fail signup (catch exceptions and log with `RAISE WARNING`).
+- All organization/member/invitation operations go through
+  `src/features/organizations/api.ts`; components never call `supabase.from()` or
+  `supabase.rpc()` directly. Never log invitation tokens, invitee emails or organization
+  data; invite tokens live in the path `/invitations/:token` (never in query strings) and
+  analytics must exclude `/invitations/*`.
+- The OrganizationSwitcher/TeamPage RBAC rules are cosmetic; RLS and the Step 2.1
+  triggers/RPCs are the enforcement. Do not add client-side checks that assume they can
+  bypass database rules.
 - Database changes require a new migration + `pnpm supabase:types`; never edit an existing
   migration. Run `pnpm verify:rls` and `pnpm verify:tenancy` against the local stack before
   committing schema or policy changes.

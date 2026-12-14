@@ -8,6 +8,7 @@ import { APP_NAME } from '@/config/app';
 import { DashboardAccount } from '@/features/dashboard/DashboardAccount';
 import { DashboardNav } from '@/features/dashboard/DashboardNav';
 import { MobileNavDrawer } from '@/features/dashboard/MobileNavDrawer';
+import { OrganizationSwitcher } from '@/features/organizations/OrganizationSwitcher';
 import { ROUTES } from '@/routes/paths';
 
 const NAV_ID = 'dashboard-nav';
@@ -45,6 +46,8 @@ export function DashboardLayout() {
           </span>
           {APP_NAME}
         </Link>
+
+        <OrganizationSwitcher />
 
         <DashboardNav />
 

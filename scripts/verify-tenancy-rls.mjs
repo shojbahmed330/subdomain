@@ -785,6 +785,178 @@ check(
   rpcProvision.error?.message ?? 'rpc unexpectedly succeeded',
 );
 
+// ---------------------------------------------------------------------------
+// 7. accept_invitation RPC, invitation preview and member listing
+// ---------------------------------------------------------------------------
+const inviteA = await userB.client
+  .from('invitations')
+  .insert({
+    organization_id: personalB.id,
+    email: userA.email,
+    role: 'member',
+    invited_by: userB.user.id,
+  })
+  .select('*')
+  .single();
+check(
+  'owner B can invite user A into their organization',
+  inviteA.error === null && typeof inviteA.data?.token === 'string',
+  inviteA.error?.message ?? 'created',
+);
+
+const previewBeforeAccept = await userC.client.rpc('get_invitation_preview', {
+  p_token: inviteA.data.token,
+});
+check(
+  'invitation preview returns the organization and role for a token',
+  previewBeforeAccept.error === null &&
+    previewBeforeAccept.data?.[0]?.organization_id === personalB.id &&
+    previewBeforeAccept.data?.[0]?.role === 'member' &&
+    previewBeforeAccept.data?.[0]?.is_member === false,
+  previewBeforeAccept.error?.message ??
+    `orgMatch=${String(previewBeforeAccept.data?.[0]?.organization_id === personalB.id)}`,
+);
+
+const previewUnknown = await anonymousClient.rpc('get_invitation_preview', {
+  p_token: '0'.repeat(64),
+});
+check(
+  'invitation preview returns nothing for an unknown token',
+  previewUnknown.error === null && (previewUnknown.data ?? []).length === 0,
+  previewUnknown.error?.message ?? `rows=${(previewUnknown.data ?? []).length}`,
+);
+
+const wrongUserAccept = await userC.client.rpc('accept_invitation', {
+  p_token: inviteA.data.token,
+});
+check(
+  'accept_invitation rejects a caller whose email does not match the invitation',
+  wrongUserAccept.error !== null && /different email/i.test(wrongUserAccept.error.message),
+  wrongUserAccept.error?.message ?? 'unexpectedly accepted',
+);
+
+const invalidTokenAccept = await userA.client.rpc('accept_invitation', {
+  p_token: '0'.repeat(64),
+});
+check(
+  'accept_invitation rejects an unknown token',
+  invalidTokenAccept.error !== null && /not found/i.test(invalidTokenAccept.error.message),
+  invalidTokenAccept.error?.message ?? 'unexpectedly accepted',
+);
+
+const validAccept = await userA.client.rpc('accept_invitation', {
+  p_token: inviteA.data.token,
+});
+check(
+  'accept_invitation accepts a valid token for the matching user',
+  validAccept.error === null && validAccept.data === personalB.id,
+  validAccept.error?.message ?? `org=${String(validAccept.data)}`,
+);
+
+const membershipInB = await userA.client
+  .from('organization_members')
+  .select('role')
+  .eq('organization_id', personalB.id)
+  .eq('user_id', userA.user.id)
+  .maybeSingle();
+check(
+  'accept_invitation created the membership row with the invited role',
+  membershipInB.error === null && membershipInB.data?.role === 'member',
+  membershipInB.error?.message ?? `role=${String(membershipInB.data?.role)}`,
+);
+
+const acceptedOrgVisible = await userA.client
+  .from('organizations')
+  .select('id')
+  .eq('id', personalB.id);
+check(
+  'accepted user can now SELECT the joined organization',
+  acceptedOrgVisible.error === null && (acceptedOrgVisible.data ?? []).length === 1,
+  acceptedOrgVisible.error?.message ?? `rows=${(acceptedOrgVisible.data ?? []).length}`,
+);
+
+const previewAfterAccept = await userA.client.rpc('get_invitation_preview', {
+  p_token: inviteA.data.token,
+});
+check(
+  'invitation preview reports the accepted user as a member',
+  previewAfterAccept.error === null &&
+    previewAfterAccept.data?.[0]?.is_member === true &&
+    previewAfterAccept.data?.[0]?.accepted_at !== null,
+  previewAfterAccept.error?.message ??
+    `isMember=${String(previewAfterAccept.data?.[0]?.is_member)}`,
+);
+
+const alreadyAccepted = await userA.client.rpc('accept_invitation', {
+  p_token: inviteA.data.token,
+});
+check(
+  'accept_invitation rejects an already accepted token',
+  alreadyAccepted.error !== null && /already been accepted/i.test(alreadyAccepted.error.message),
+  alreadyAccepted.error?.message ?? 'unexpectedly accepted twice',
+);
+
+// The pending re-invitation B created for C earlier is reused for the expiry test.
+const pendingForC = await userB.client
+  .from('invitations')
+  .select('*')
+  .eq('organization_id', personalB.id)
+  .eq('email', userC.email)
+  .is('accepted_at', null)
+  .single();
+const expireInvitation = await userB.client
+  .from('invitations')
+  .update({ expires_at: new Date(Date.now() - 60_000).toISOString() })
+  .eq('id', pendingForC.data.id)
+  .select('id');
+check(
+  'owner can update an invitation expiry (for the expiry test)',
+  pendingForC.error === null && expireInvitation.error === null,
+  pendingForC.error?.message ?? expireInvitation.error?.message ?? 'updated',
+);
+
+const expiredAccept = await userC.client.rpc('accept_invitation', {
+  p_token: pendingForC.data.token,
+});
+check(
+  'accept_invitation rejects an expired token',
+  expiredAccept.error !== null && /expired/i.test(expiredAccept.error.message),
+  expiredAccept.error?.message ?? 'unexpectedly accepted',
+);
+
+const cMembershipInB = await userB.client
+  .from('organization_members')
+  .select('id')
+  .eq('organization_id', personalB.id)
+  .eq('user_id', userC.user.id);
+check(
+  'expired invitation did not create a membership row for user C',
+  cMembershipInB.error === null && (cMembershipInB.data ?? []).length === 0,
+  cMembershipInB.error?.message ?? `rows=${(cMembershipInB.data ?? []).length}`,
+);
+
+const membersAsA = await userA.client.rpc('list_organization_members', {
+  p_org_id: personalB.id,
+});
+const listedEmails = (membersAsA.data ?? []).map((member) => member.email);
+check(
+  'list_organization_members returns profile emails and roles to members',
+  membersAsA.error === null &&
+    (membersAsA.data ?? []).length === 2 &&
+    listedEmails.includes(userA.email) &&
+    listedEmails.includes(userB.email),
+  membersAsA.error?.message ?? `rows=${(membersAsA.data ?? []).length}`,
+);
+
+const membersAsC = await userC.client.rpc('list_organization_members', {
+  p_org_id: personalB.id,
+});
+check(
+  'list_organization_members rejects callers who are not members',
+  membersAsC.error !== null,
+  membersAsC.error?.message ?? 'query unexpectedly succeeded',
+);
+
 console.log('');
 if (failures === 0) {
   console.log('All tenancy RLS/RBAC checks passed.');

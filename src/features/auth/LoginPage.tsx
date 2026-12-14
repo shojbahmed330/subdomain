@@ -55,7 +55,7 @@ export function LoginPage() {
       footer={
         <p>
           New here?{' '}
-          <Link to={ROUTES.signup} className={LINK_CLASS}>
+          <Link to={ROUTES.signup} state={{ from: redirectTo }} className={LINK_CLASS}>
             Create an account
           </Link>
         </p>
