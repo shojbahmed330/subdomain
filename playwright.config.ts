@@ -1,7 +1,13 @@
 import { defineConfig, devices } from '@playwright/test';
 
+import { getLocalSupabase } from './tests/e2e/support/local-supabase';
+
 const PORT = 4173;
 const BASE_URL = `http://127.0.0.1:${PORT}`;
+
+// Auth flows run against the real local Supabase stack (Docker). Start it with
+// `pnpm supabase:start` before running `pnpm test:e2e`.
+const supabase = getLocalSupabase();
 
 export default defineConfig({
   testDir: './tests/e2e',
@@ -25,8 +31,8 @@ export default defineConfig({
       VITE_APP_ENV: 'development',
       VITE_SITES_ROOT_DOMAIN: 'sites.example.com',
       VITE_DASHBOARD_URL: BASE_URL,
-      VITE_SUPABASE_URL: 'http://127.0.0.1:54421',
-      VITE_SUPABASE_ANON_KEY: 'eyJhbGciOiJIUzI1NiJ9.eyJyb2xlIjoiYW5vbiJ9.test-signature',
+      VITE_SUPABASE_URL: supabase.url,
+      VITE_SUPABASE_ANON_KEY: supabase.anonKey,
     },
   },
 });

@@ -61,5 +61,13 @@ Every completion report must include:
 - No fake data, charts, counts or success messages. Unbuilt navigation stays disabled and
   labelled "Coming soon".
 - No `eslint-disable`, `@ts-ignore` or skipped tests without a written justification.
-- The dashboard is not authenticated until Step 1.3; this build must not be deployed
-  publicly as a working product.
+- `pnpm test:e2e` requires the local Supabase stack (`pnpm supabase:start`); local email
+  confirmation is disabled, and password-reset emails are captured by Mailpit on
+  `http://127.0.0.1:54424`.
+- Auth rules: all Supabase Auth calls go through `src/features/auth/api.ts`; components
+  never call `supabase.auth` directly. Auth redirect URLs are built from
+  `VITE_DASHBOARD_URL` (never hardcoded), and `next` / `location.state.from` must be
+  validated as in-app paths. Never log passwords, tokens or session objects, and never
+  persist tokens manually.
+- Roles, organizations and tenant-scoped permissions are Phase 2 work. Until then every
+  authenticated user can only read and update their own `profiles` row via RLS.

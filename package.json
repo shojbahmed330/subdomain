@@ -29,6 +29,7 @@
     "check": "pnpm run typecheck && pnpm run lint && pnpm run format:check && pnpm run test && pnpm run build"
   },
   "dependencies": {
+    "@hookform/resolvers": "7.0.16",
     "@supabase/supabase-js": "2.120.0",
     "@tanstack/react-query": "5.108.7",
     "lucide-react": "1.91.0",

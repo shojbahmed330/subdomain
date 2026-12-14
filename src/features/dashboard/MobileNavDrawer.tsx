@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { X } from 'lucide-react';
 
 import { Button } from '@/components/ui/Button';
+import { DashboardAccount } from '@/features/dashboard/DashboardAccount';
 import { DashboardNav } from '@/features/dashboard/DashboardNav';
 
 export interface MobileNavDrawerProps {
@@ -93,6 +94,10 @@ export function MobileNavDrawer({ id, onClose }: MobileNavDrawerProps) {
         </div>
 
         <DashboardNav onNavigate={onClose} />
+
+        <div className="mt-auto">
+          <DashboardAccount onSignedOut={onClose} />
+        </div>
       </div>
     </div>
   );

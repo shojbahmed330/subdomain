@@ -15,8 +15,8 @@ const FOUNDATION_ITEMS = [
   },
   {
     icon: RouteIcon,
-    title: 'Route shell',
-    body: 'A public landing page, a dashboard layout and a 404 route, wired with React Router and ready for later phases.',
+    title: 'Accounts and protected routes',
+    body: 'Email sign-up, sign-in, password reset and a protected dashboard. Every session is checked in Postgres with row level security.',
   },
   {
     icon: Layers,
@@ -26,12 +26,11 @@ const FOUNDATION_ITEMS = [
 ] as const;
 
 const PLANNED_ITEMS = [
-  { phase: 'Step 1.2', title: 'Control plane and database' },
-  { phase: 'Step 1.3', title: 'Authentication and tenant scoping' },
   { phase: 'Step 1.4', title: 'Continuous integration' },
   { phase: 'Later', title: 'Site uploads, builds and publishing' },
   { phase: 'Later', title: 'Custom domains and DNS' },
   { phase: 'Later', title: 'GitHub deploys and billing' },
+  { phase: 'Later', title: 'Roles and organizations' },
 ] as const;
 
 export function LandingPage() {
@@ -58,10 +57,15 @@ export function LandingPage() {
             <ul className="flex items-center gap-2">
               <li>
                 <Link
-                  to={ROUTES.dashboard}
+                  to={ROUTES.login}
                   className={buttonStyles({ variant: 'secondary', size: 'sm' })}
                 >
-                  Open dashboard
+                  Sign in
+                </Link>
+              </li>
+              <li>
+                <Link to={ROUTES.signup} className={buttonStyles({ size: 'sm' })}>
+                  Get started
                 </Link>
               </li>
             </ul>
@@ -89,13 +93,13 @@ export function LandingPage() {
           </p>
 
           <div className="mt-8 flex flex-col gap-3 sm:flex-row">
-            <Link to={ROUTES.dashboard} className={buttonStyles({ size: 'md' })}>
-              Open the dashboard
+            <Link to={ROUTES.signup} className={buttonStyles({ size: 'md' })}>
+              Get started
               <ArrowRight aria-hidden="true" className="size-4" />
             </Link>
-            <a href="#roadmap" className={buttonStyles({ variant: 'secondary' })}>
-              See what ships next
-            </a>
+            <Link to={ROUTES.login} className={buttonStyles({ variant: 'secondary' })}>
+              Sign in
+            </Link>
           </div>
 
           <p className="mt-6 text-sm text-muted">
@@ -108,8 +112,8 @@ export function LandingPage() {
             Foundation in place
           </h2>
           <p className="mt-2 max-w-2xl text-sm text-muted sm:text-base">
-            This build contains structure and guard rails only. There is no data, no API call and no
-            simulated activity anywhere in the interface.
+            This build contains structure and guard rails only. Accounts are real, but there is no
+            site data, no charts and no simulated activity anywhere in the interface.
           </p>
 
           <ul className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -150,14 +154,15 @@ export function LandingPage() {
 
         <aside
           aria-labelledby="warning-title"
-          className="mt-12 rounded-2xl border border-danger/40 bg-danger/5 p-5"
+          className="mt-12 rounded-2xl border border-line bg-raised/40 p-5"
         >
           <h2 id="warning-title" className="text-base font-semibold text-ink">
-            Not a working product yet
+            Phase 1 foundation, not a finished product
           </h2>
           <p className="mt-2 text-sm leading-relaxed text-muted">
-            The dashboard is not protected: authentication arrives in Step 1.3. Do not deploy this
-            build publicly as if it were a finished product.
+            You can create an account and open the protected dashboard today. Publishing sites,
+            custom domains, deploys and billing are still planned, and roles and organizations
+            arrive in Phase 2.
           </p>
         </aside>
       </main>

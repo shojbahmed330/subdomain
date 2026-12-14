@@ -1,23 +1,31 @@
 import { expect, test } from '@playwright/test';
 
+import { createUserViaApi, signInViaUi } from './support/auth';
+
 test.describe('dashboard at desktop width', () => {
   test.use({ viewport: { width: 1280, height: 800 } });
 
-  test('shows the persistent sidebar and the overview screen', async ({ page }) => {
+  test.beforeEach(async ({ page }) => {
+    const user = await createUserViaApi('e2e-dash');
+    await signInViaUi(page, user);
     await page.goto('/dashboard');
+  });
 
+  test('shows the persistent sidebar, the overview screen and the signed-in email', async ({
+    page,
+  }) => {
     const sidebar = page.getByRole('complementary', { name: 'Dashboard sidebar' });
     await expect(sidebar).toBeVisible();
     await expect(sidebar.getByRole('navigation', { name: 'Dashboard sections' })).toBeVisible();
     await expect(page.getByRole('heading', { level: 1, name: 'Overview' })).toBeVisible();
+    await expect(sidebar.getByText(/e2e-dash-.*@example\.test/)).toBeVisible();
+    await expect(sidebar.getByRole('button', { name: 'Sign out' })).toBeVisible();
 
     // The drawer toggle belongs to the mobile layout only.
     await expect(page.getByRole('button', { name: 'Open navigation' })).toBeHidden();
   });
 
   test('disables unbuilt sections instead of linking them', async ({ page }) => {
-    await page.goto('/dashboard');
-
     const sidebar = page.getByRole('complementary', { name: 'Dashboard sidebar' });
 
     await expect(sidebar.locator('[aria-disabled="true"]')).toHaveCount(4);
@@ -29,9 +37,13 @@ test.describe('dashboard at desktop width', () => {
 test.describe('dashboard at a 360px viewport', () => {
   test.use({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true });
 
-  test('hides the sidebar and opens the drawer with the keyboard', async ({ page }) => {
+  test.beforeEach(async ({ page }) => {
+    const user = await createUserViaApi('e2e-dash-mobile');
+    await signInViaUi(page, user);
     await page.goto('/dashboard');
+  });
 
+  test('hides the sidebar and opens the drawer with the keyboard', async ({ page }) => {
     const sidebar = page.getByRole('complementary', { name: 'Dashboard sidebar' });
     await expect(sidebar).toBeHidden();
 
@@ -47,9 +59,11 @@ test.describe('dashboard at a 360px viewport', () => {
     await expect(trigger).toHaveAttribute('aria-expanded', 'true');
     await expect(dialog.getByRole('button', { name: 'Close navigation' })).toBeFocused();
 
-    // Tab cycles inside the panel: close button -> Overview -> close button.
+    // Tab cycles inside the panel: close -> Overview -> Sign out -> close.
     await page.keyboard.press('Tab');
     await expect(dialog.getByRole('link', { name: 'Overview' })).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(dialog.getByRole('button', { name: 'Sign out' })).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(dialog.getByRole('button', { name: 'Close navigation' })).toBeFocused();
 
@@ -59,7 +73,6 @@ test.describe('dashboard at a 360px viewport', () => {
   });
 
   test('renders the dashboard without horizontal overflow', async ({ page }) => {
-    await page.goto('/dashboard');
     await expect(page.getByRole('heading', { level: 1, name: 'Overview' })).toBeVisible();
 
     const overflow = await page.evaluate(

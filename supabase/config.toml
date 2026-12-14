@@ -50,18 +50,34 @@ enabled = false
 enabled = false
 
 [local_smtp]
-# Email confirmation is disabled locally, so no SMTP sink is required.
-enabled = false
+# Local email sink (Mailpit). Captures confirmation and password-reset emails
+# during local development; web UI on http://127.0.0.1:54424.
+enabled = true
+port = 54424
 
 [auth]
 enabled = true
-site_url = "http://127.0.0.1:5173"
-additional_redirect_urls = ["http://127.0.0.1:5173"]
+site_url = "http://localhost:5173"
+# Redirect allow-list. Hosted Supabase needs the same entries under
+# Authentication → URL Configuration (Site URL + Redirect URLs).
+additional_redirect_urls = [
+  "http://localhost:5173/**",
+  "http://127.0.0.1:5173/**",
+  "http://127.0.0.1:4173/**",
+]
 jwt_expiry = 3600
 enable_signup = true
 enable_anonymous_sign_ins = false
 enable_manual_linking = false
 minimum_password_length = 8
+
+[auth.rate_limit]
+# Local development only: generous limits so repeated e2e runs are not
+# throttled. Hosted Supabase keeps its own dashboard-configured limits.
+email_sent = 100
+sign_in_sign_ups = 200
+token_refresh = 500
+token_verifications = 200
 
 [auth.email]
 enabled = true

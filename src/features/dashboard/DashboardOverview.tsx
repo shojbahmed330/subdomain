@@ -11,8 +11,8 @@ export function DashboardOverview() {
         <p className="text-xs font-semibold uppercase tracking-[0.2em] text-accent">Dashboard</p>
         <h1 className="mt-2 text-2xl font-semibold text-ink sm:text-3xl">Overview</h1>
         <p className="mt-3 text-sm leading-relaxed text-muted sm:text-base">
-          This is the Phase 1 foundation shell. Site management, domains, deploys and billing are
-          not built yet, so nothing on this page is interactive.
+          This is the Phase 1 foundation shell. Account management works; site management, domains,
+          deploys and billing are not built yet.
         </p>
       </header>
 
@@ -46,21 +46,21 @@ export function DashboardOverview() {
           </Button>
           <p id="new-site-hint" className="flex items-center gap-2 text-sm text-muted">
             <Badge>Coming soon</Badge>
-            Site creation needs the Step 1.2 control plane.
+            Site creation arrives with the sites feature.
           </p>
         </div>
       </section>
 
       <aside
-        aria-labelledby="auth-warning-title"
-        className="mt-8 rounded-2xl border border-danger/40 bg-danger/5 p-5"
+        aria-labelledby="phase-note-title"
+        className="mt-8 rounded-2xl border border-line bg-raised/40 p-5"
       >
-        <h2 id="auth-warning-title" className="text-base font-semibold text-ink">
-          Authentication is not wired yet
+        <h2 id="phase-note-title" className="text-base font-semibold text-ink">
+          Phase 1 foundation
         </h2>
         <p className="mt-2 text-sm leading-relaxed text-muted">
-          Step 1.3 adds sign-in and tenant scoping. Until then this dashboard is publicly reachable
-          and must not be deployed as a working product.
+          Accounts, email sign-in and the control-plane database are in place. Sites, domains,
+          deploys and billing are still planned; roles and organizations arrive in Phase 2.
         </p>
       </aside>
     </div>

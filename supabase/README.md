@@ -3,11 +3,16 @@
 Local-only scaffolding for the Subdomain control plane. Nothing here points at a hosted
 project: there is no `supabase link` and no `db push` in this step.
 
-- `config.toml` — local stack on ports **54421** (API) and **54422** (database), offset from
-  the Supabase defaults so it can coexist with another local project. Studio, Storage,
-  Realtime, Analytics, Edge Runtime and the SMTP sink are disabled for Step 1.2.
+- `config.toml` — local stack on ports **54421** (API), **54422** (database) and **54424**
+  (Mailpit), offset from the Supabase defaults so it can coexist with another local
+  project. Studio, Storage, Realtime, Analytics and Edge Runtime are disabled. Auth has a
+  redirect allow-list for the dev server and the Playwright port, email confirmation is
+  disabled locally, and local rate limits are raised for repeated e2e runs.
 - `migrations/` — additive SQL migrations. The first creates `public.profiles`, the
   `auth.users` insert trigger, the `updated_at` trigger and strict RLS policies.
+- Auth redirect URLs built by the app (`<VITE_DASHBOARD_URL>/auth/callback` and
+  `…?next=/reset-password`) must stay allow-listed here for local development, and in
+  _Authentication → URL Configuration_ for a hosted project.
 - `.temp/` and `.branches/` are ignored local CLI state.
 
 Commands:

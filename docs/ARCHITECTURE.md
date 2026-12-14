@@ -18,18 +18,18 @@ Two hard constraints shape every plane below:
 
 ## 2. Planes
 
-| Plane         | Responsibility                                          | Technology                                                                 | Status                                                                                                                                                        |
-| ------------- | ------------------------------------------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Dashboard SPA | Operator UI: overview, sites, domains, deploys, billing | React, Vite, TypeScript, Tailwind, React Router, TanStack Query, RHF + Zod | **BUILT**: shell, routing, tokens, env validation, error handling. Screens for sites/domains/deploys/billing are **PLANNED**                                  |
-| Control plane | Tenancy, auth, metadata, jobs, RLS, consent/audit       | Supabase (Postgres, Auth, RLS, Storage, Edge Functions)                    | **BUILT**: `profiles` table, signup trigger, RLS policies, generated types, typed browser client. Auth flows, other tables and Edge Functions are **PLANNED** |
-| Build plane   | Pull a customer's site, install, build, store artefacts | Cloudflare Workers, Containers, Queues, R2                                 | **PLANNED**                                                                                                                                                   |
-| Serving plane | Serve published sites on subdomains and custom domains  | Cloudflare Workers, R2, KV                                                 | **PLANNED**                                                                                                                                                   |
-| Edge/DNS      | Wildcard DNS, custom-domain validation, certificates    | Cloudflare                                                                 | **PLANNED**                                                                                                                                                   |
-| CI            | Typecheck, lint, format, unit, e2e, build               | GitHub Actions                                                             | **PLANNED** (Step 1.4)                                                                                                                                        |
+| Plane         | Responsibility                                          | Technology                                                                 | Status                                                                                                                                                                                                                               |
+| ------------- | ------------------------------------------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Dashboard SPA | Operator UI: overview, sites, domains, deploys, billing | React, Vite, TypeScript, Tailwind, React Router, TanStack Query, RHF + Zod | **BUILT**: shell, routing, tokens, env validation, error handling, auth pages, AuthProvider and ProtectedRoute. Screens for sites/domains/deploys/billing are **PLANNED**                                                            |
+| Control plane | Tenancy, auth, metadata, jobs, RLS, consent/audit       | Supabase (Postgres, Auth, RLS, Storage, Edge Functions)                    | **BUILT**: `profiles` table, signup trigger, RLS policies, generated types, typed browser client, email auth flows (sign-up, sign-in, sign-out, password reset). RBAC/organizations, other tables and Edge Functions are **PLANNED** |
+| Build plane   | Pull a customer's site, install, build, store artefacts | Cloudflare Workers, Containers, Queues, R2                                 | **PLANNED**                                                                                                                                                                                                                          |
+| Serving plane | Serve published sites on subdomains and custom domains  | Cloudflare Workers, R2, KV                                                 | **PLANNED**                                                                                                                                                                                                                          |
+| Edge/DNS      | Wildcard DNS, custom-domain validation, certificates    | Cloudflare                                                                 | **PLANNED**                                                                                                                                                                                                                          |
+| CI            | Typecheck, lint, format, unit, e2e, build               | GitHub Actions                                                             | **PLANNED** (Step 1.4)                                                                                                                                                                                                               |
 
-The dashboard now ships a typed Supabase browser client, but no screen calls it and no
-build or serving plane exists yet. The only network traffic this repository can produce is
-the browser talking to the local Supabase stack when a developer runs `pnpm verify:rls`.
+The dashboard talks to Supabase Auth (`/auth/v1`) and PostgREST (`/rest/v1`) on the local
+Supabase stack when a user signs in, signs up, resets a password or loads their profile. No
+build or serving plane exists yet, and no hosted Supabase project is configured.
 
 ## 3. Repository layout (BUILT)
 
@@ -46,8 +46,9 @@ src/
     env.ts             Zod schema, readEnv(), frozen AppConfig, envResult singleton
     app.ts             product constants (name, tagline)
   features/
+    auth/              AuthProvider, ProtectedRoute, auth API boundary, schemas, pages
     landing/           public page
-    dashboard/         layout, nav model, mobile drawer, overview screen
+    dashboard/         layout, nav model, mobile drawer, account/sign-out, overview screen
     errors/            not-found, route error, configuration error
     profile/           typed data access for the signed-in user's profile
   components/
@@ -83,8 +84,44 @@ branch on failure.
 2. `readEnv(import.meta.env)` validates the five `VITE_*` variables with Zod.
 3. On failure: `ConfigErrorScreen` lists variable names and the failed rule (never values).
 4. On success: `App` mounts `ErrorBoundary` → `AppConfigProvider` → `AppProviders`
-   (TanStack Query) → `RouterProvider`.
-5. Routes: `/` landing, `/dashboard` layout + overview, `*` not found.
+   (`QueryClientProvider` → `AuthProvider`) → `RouterProvider`.
+5. Routes: `/` landing, `/login`, `/signup`, `/forgot-password`, `/reset-password`,
+   `/auth/callback`; `/dashboard` wrapped in `ProtectedRoute`; `*` not found.
+
+### Auth flow (BUILT)
+
+```text
+AuthProvider (session in memory, subscribes to onAuthStateChange)
+      │ exposes: user, session, isLoading, signIn, signUp, signOut, resetPassword
+      ▼
+ProtectedRoute ── isLoading → <AuthLoading/> (no flash of /login)
+      ├─ user === null → <Navigate to="/login" state={{ from: location }} />
+      └─ user exists   → <DashboardLayout/> → DashboardAccount (email + Sign out)
+```
+
+- **API boundary:** `src/features/auth/api.ts` is the only module that calls
+  `supabase.auth` (`signUp`, `signInWithPassword`, `signOut`, `resetPasswordForEmail`,
+  `updateUser`, `getSession`, `onAuthStateChange`, `exchangeCodeForSession`). Supabase
+  errors are mapped to static messages so raw provider text never reaches the UI.
+- **Validation:** `schemas.ts` defines `signInSchema`, `signUpSchema`,
+  `resetPasswordSchema`, `updatePasswordSchema` (Zod, used with `zodResolver`).
+- **Redirect URLs:** every `emailRedirectTo` / `redirectTo` is built from
+  `VITE_DASHBOARD_URL` (`/auth/callback`, `/auth/callback?next=/reset-password`). The
+  `next` parameter and `location.state.from` are validated as in-app paths, preventing
+  open redirects.
+- **Callback:** `/auth/callback` exchanges the PKCE `code`, waits for the provider to
+  expose the user, then navigates to `next` (default `/dashboard`). Invalid or expired
+  links render an error page linking to `/login`.
+- **Reset password:** `/reset-password` requires an active recovery session; without one
+  it redirects to `/forgot-password`. Success signs out and returns to `/login` with a
+  confirmation message. Forgot-password shows a generic confirmation for every non-network
+  outcome (no account enumeration).
+- **Sign-out:** clears the session and performs a full navigation to `/`; any later visit
+  to `/dashboard` is redirected to `/login`.
+- **Local email:** confirmation is disabled in `supabase/config.toml` (local only);
+  recovery emails are captured by Mailpit on port 54424.
+- **Roles / RBAC / organizations:** **PLANNED** for Phase 2. Today every authenticated
+  user is a plain user who can read and update only their own `public.profiles` row.
 
 Rejected input never reaches the UI: the config error screen is the only surface that
 exposes validation messages, and those messages are static strings chosen by developers.
@@ -120,8 +157,10 @@ auth.users (1) ──cascade delete── (1) public.profiles
   `SupabaseClient<Database>` from validated public config; `src/features/profile/api.ts`
   is the typed access layer (no UI yet).
 
-Auth **flows**, session handling and route protection are **PLANNED** (Step 1.3). Tenancy
-tables (organizations, memberships, sites, domains, plans) are **NOT BUILT**.
+Auth flows (email sign-up / sign-in / sign-out / password reset) are **BUILT** in the
+dashboard and run against Supabase Auth; role-based access control, organizations,
+memberships and tenant scoping are **PLANNED** for Phase 2. Tenancy tables (organizations,
+memberships, sites, domains, plans) are **NOT BUILT**.
 
 ## 6. Planned data flow (PLANNED)
 
@@ -142,9 +181,12 @@ Open questions recorded for later steps (not decided here):
   blast radius of a malicious repository is.
 - Whether custom-domain TLS is Cloudflare-managed or customer-provided.
 - Where deployment artefacts are versioned and how rollbacks are expressed.
+- How Phase 2 organizations and roles map onto RLS helpers (`auth.uid()` plus membership
+  lookups) without weakening the per-user profile policies.
+- Hosted Supabase redirect URLs and email templates for production (an approval gate).
 
 ## 7. Non-goals for this step
 
-No Edge Functions, Workers, authentication UI, billing, uploads, analytics or demo data, and
-no tables beyond `public.profiles`. Anything not marked **BUILT** above is documentation of
-intent only.
+No Edge Functions, Workers, RBAC, billing, uploads, analytics or demo data, and no tables
+beyond `public.profiles`. Authentication UI exists for email/password only (no OAuth, MFA
+or magic links). Anything not marked **BUILT** above is documentation of intent only.

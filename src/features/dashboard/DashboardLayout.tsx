@@ -5,6 +5,7 @@ import { Menu } from 'lucide-react';
 import { useAppConfig } from '@/app/app-config-context';
 import { Button } from '@/components/ui/Button';
 import { APP_NAME } from '@/config/app';
+import { DashboardAccount } from '@/features/dashboard/DashboardAccount';
 import { DashboardNav } from '@/features/dashboard/DashboardNav';
 import { MobileNavDrawer } from '@/features/dashboard/MobileNavDrawer';
 import { ROUTES } from '@/routes/paths';
@@ -47,14 +48,17 @@ export function DashboardLayout() {
 
         <DashboardNav />
 
-        <div className="mt-auto space-y-2 rounded-xl border border-line bg-raised/50 p-3 text-xs text-muted">
-          <p>
-            Customer sites publish under{' '}
-            <span className="font-mono text-ink">{sitesRootDomain}</span>
-          </p>
-          <p>
-            Environment: <span className="text-ink">{environment}</span>
-          </p>
+        <div className="mt-auto space-y-3">
+          <div className="space-y-2 rounded-xl border border-line bg-raised/50 p-3 text-xs text-muted">
+            <p>
+              Customer sites publish under{' '}
+              <span className="font-mono text-ink">{sitesRootDomain}</span>
+            </p>
+            <p>
+              Environment: <span className="text-ink">{environment}</span>
+            </p>
+          </div>
+          <DashboardAccount />
         </div>
       </aside>
 

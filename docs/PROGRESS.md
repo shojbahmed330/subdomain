@@ -115,13 +115,66 @@ Local-only notes:
 - No hosted project, no `supabase link`, no `db push`: production schema deployment stays
   **PLANNED** and requires explicit approval.
 
+## Step 1.3 — Authentication (complete)
+
+**Status: complete locally, pending review.** Everything ran against the Docker-based local
+Supabase stack; no hosted project was created or touched.
+
+Shipped:
+
+- [x] `src/features/auth/api.ts` — the only module calling `supabase.auth`:
+      `signUp`, `signIn`, `signOut`, `resetPassword`, `updatePassword`, `getSession`,
+      `onAuthStateChange`, `exchangeCodeForSession`; all errors mapped to static messages
+      (invalid credentials, email in use, email not confirmed, network, unknown)
+- [x] `src/features/auth/schemas.ts` — Zod `signInSchema`, `signUpSchema`,
+      `resetPasswordSchema`, `updatePasswordSchema` (+ inferred types), used with
+      `zodResolver`
+- [x] `AuthProvider` (inside `QueryClientProvider`, outside the router) exposing `user`,
+      `session`, `isLoading`, `signIn`, `signUp`, `signOut`, `resetPassword`; session kept
+      in memory, never logged or manually persisted
+- [x] `ProtectedRoute` wrapping `/dashboard`: loading state, redirect to `/login` with
+      `location.state.from` preserved, validated as an in-app path
+- [x] Pages with React Hook Form + Zod: `/login`, `/signup` (handles "check your email"
+      when confirmation is required), `/forgot-password` (generic response, no account
+      enumeration), `/reset-password` (requires recovery session, else redirects to
+      `/forgot-password`), `/auth/callback` (PKCE `exchangeCodeForSession`, safe `next`)
+- [x] Dashboard layout shows the signed-in email and a Sign out button (sidebar + mobile
+      drawer); sign-out clears the session and full-navigates to `/`
+- [x] Landing page has Sign in / Get started links; dashboard warning texts updated
+- [x] Supabase local config: redirect allow-list (`localhost:5173`, `127.0.0.1:5173`,
+      `127.0.0.1:4173`), local Mailpit SMTP sink enabled on `54424`, local sign-up rate
+      limits raised for repeated e2e runs; email confirmation stays **disabled locally**
+- [x] UI primitives `Alert` and `TextField`; unit tests for schemas, API, provider guard,
+      pages and callback; e2e `auth.spec.ts`; existing e2e specs authenticated
+
+Verification evidence (final run recorded in the Step 1.3 completion report):
+
+- `pnpm check` — typecheck, lint (`--max-warnings 0`), Prettier, Vitest and build pass
+- `pnpm test:e2e` — 19 Playwright tests pass (auth sign-up/sign-in/sign-out/wrong password,
+  forgot password, reset guard, invalid callback, protected route, 360px flows, dashboard,
+  landing, 404)
+- E2E sign-up test reads `profiles` through the public API after UI sign-up and asserts
+  exactly one row with the new email (trigger + RLS)
+- `pnpm verify:rls` — 13/13 checks still pass
+
+Deviations / decisions:
+
+- **Local email confirmation is disabled** (`[auth.email] enable_confirmations = false` in
+  `supabase/config.toml`) rather than driving Mailpit clicks. Sign-up therefore redirects
+  straight to `/dashboard` locally; the sign-up page still handles the confirmation-required
+  branch for hosted projects. Mailpit is enabled on `http://127.0.0.1:54424` for
+  password-reset emails.
+- **Sign-out performs a full navigation** (`location.replace('/')`) instead of a client-side
+  `navigate`. A client-side navigation raced `ProtectedRoute`'s redirect to `/login` once
+  the session cleared; the full navigation also resets Router and Query state.
+- **No new dependencies** except `@hookform/resolvers` (offical RHF resolver package).
+
 ## Next steps (planned)
 
-- **Step 1.3 — Authentication**: Supabase Auth UI flows, session provider, protected
-  `/dashboard`, tenant scoping still enforced in the database.
-- **Step 1.4 — CI**: GitHub Actions running `pnpm check` and `pnpm test:e2e`.
-- **Later**: hosted Supabase project + `db push` approval gate, tenancy tables
-  (organizations, memberships, sites, domains), Edge Functions.
+- **Step 1.4 — CI**: GitHub Actions running `pnpm check` and `pnpm test:e2e` (e2e will need
+  a Supabase service container or a documented local-only gate).
+- **Phase 2**: roles, organizations, tenancy tables (organizations, memberships, sites,
+  domains), tenant-scoped RLS, hosted Supabase deployment approval gate, Edge Functions.
 
 Planned planes (control, build, serving) and their open questions are tracked in
 [docs/ARCHITECTURE.md](ARCHITECTURE.md).

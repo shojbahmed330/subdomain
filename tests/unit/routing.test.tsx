@@ -1,10 +1,11 @@
 import { screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
+import { authenticatedAuth } from './auth/test-auth';
 import { renderAtPath } from './test-utils';
 
 describe('routing', () => {
-  it('renders the landing page at /', async () => {
+  it('renders the landing page at / with sign-in and sign-up links', async () => {
     renderAtPath('/');
 
     expect(
@@ -13,21 +14,36 @@ describe('routing', () => {
         name: /give every customer site its own subdomain/i,
       }),
     ).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Open the dashboard' })).toBeInTheDocument();
+    expect(screen.getAllByRole('link', { name: 'Sign in' })[0]).toHaveAttribute('href', '/login');
+    expect(screen.getAllByRole('link', { name: 'Get started' })[0]).toHaveAttribute(
+      'href',
+      '/signup',
+    );
   });
 
-  it('renders the dashboard layout at /dashboard', async () => {
-    renderAtPath('/dashboard');
+  it('renders the dashboard layout at /dashboard for an authenticated user', async () => {
+    renderAtPath('/dashboard', { auth: authenticatedAuth() });
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Overview' })).toBeInTheDocument();
 
     const sidebar = screen.getByRole('complementary', { name: 'Dashboard sidebar' });
     const nav = within(sidebar).getByRole('navigation', { name: 'Dashboard sections' });
     expect(within(nav).getByRole('link', { name: 'Overview' })).toBeInTheDocument();
+    expect(within(sidebar).getByText('ada@example.test')).toBeInTheDocument();
+    expect(within(sidebar).getByRole('button', { name: 'Sign out' })).toBeInTheDocument();
+  });
+
+  it('redirects unauthenticated visitors from /dashboard to /login', async () => {
+    renderAtPath('/dashboard', {
+      auth: { user: null, session: null },
+    });
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Sign in' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Overview' })).toBeNull();
   });
 
   it('marks unbuilt dashboard sections as unavailable instead of linking them', async () => {
-    renderAtPath('/dashboard');
+    renderAtPath('/dashboard', { auth: authenticatedAuth() });
     await screen.findByRole('heading', { level: 1, name: 'Overview' });
 
     const sidebar = screen.getByRole('complementary', { name: 'Dashboard sidebar' });
@@ -51,5 +67,13 @@ describe('routing', () => {
       'href',
       '/',
     );
+  });
+
+  it('renders the login page at /login for an anonymous visitor', async () => {
+    renderAtPath('/login', { auth: { user: null, session: null } });
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Sign in' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Email')).toBeInTheDocument();
+    expect(screen.getByLabelText('Password')).toBeInTheDocument();
   });
 });

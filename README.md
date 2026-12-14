@@ -8,23 +8,21 @@ Multi-tenant SaaS for publishing customer websites on their own subdomains
 > root domain and the dashboard origin both come from validated environment
 > configuration, so renaming the product or moving domains is a config change only.
 
-## Status: Phase 1, Step 1.2
+## Status: Phase 1, Step 1.3
 
-Steps 1.1 (app foundation) and 1.2 (Supabase control-plane foundation) are complete.
-This is still **not a product**:
+Steps 1.1 (app foundation), 1.2 (Supabase control-plane foundation) and 1.3
+(authentication) are complete. This is still **not a product**:
 
-- **Control plane (1.2):** `supabase/` with a local config, one migration
-  (`public.profiles`), an auth trigger, strict RLS policies, generated database types,
-  a typed browser client and profile data-access helpers. **Built and verified locally.**
-- **Authentication (1.3):** no sign-in UI, no session provider, no protected routes.
-  **PLANNED.**
-- **No demo data, charts, counters or success messages** — nothing is faked.
-- A full local Supabase stack is required for database work; see
-  [Supabase local development](#supabase-local-development).
-
-⚠️ **The `/dashboard` route is not protected.** Until Step 1.3 lands, this build must
-not be deployed publicly as a working product. See `src/app/router.tsx` for the inline
-warning on the route table.
+- **Control plane (1.2):** `supabase/` local config, `public.profiles` migration, signup
+  trigger, strict RLS policies, generated database types, typed browser client and
+  profile data-access helpers. **Built and verified locally.**
+- **Authentication (1.3):** email sign-up, sign-in, sign-out, password reset and an
+  email-confirmation / recovery callback. `/dashboard` is guarded by `ProtectedRoute`.
+  **Built and verified against the local Supabase stack.**
+- **Not built yet:** sites, domains, deploys, billing, roles/organizations (Phase 2) and
+  CI (Step 1.4). **No demo data, charts, counters or success messages** — nothing is faked.
+- A full local Supabase stack (Docker) is required for database work **and for
+  `pnpm test:e2e`**; see [Supabase local development](#supabase-local-development).
 
 Planned but unbuilt navigation items (Sites, Domains, Deploys, Billing) render as
 disabled text labelled **Coming soon**; they are not links and cannot be navigated to.
@@ -116,7 +114,7 @@ src/
   app/           providers (TanStack Query), app-level config context, router, app shells
   components/    cross-feature components (ErrorBoundary) and ui/ primitives (Button, Badge)
   config/        Zod-validated environment (env.ts) and product constants (app.ts)
-  features/      feature slices: landing/, dashboard/, errors/, profile/ (typed data access)
+  features/      feature slices: auth/, landing/, dashboard/, errors/, profile/ (typed data access)
   lib/           helpers (cn) and supabase/ (typed browser client)
   routes/        route path constants
   styles/        Tailwind entry point and design tokens
@@ -138,10 +136,42 @@ created for future phases.
 ## Supabase local development
 
 The control plane is scaffolded in `supabase/`. Local ports are offset by +100 from the
-Supabase defaults (API `54421`, database `54422`) so this stack can run next to another
-Supabase project on the same machine. Studio, Storage, Realtime, Analytics, Edge Functions
-and the local SMTP sink are disabled in `supabase/config.toml` — this step only needs
-Postgres, Auth and PostgREST.
+Supabase defaults (API `54421`, database `54422`, Mailpit `54424`) so this stack can run
+next to another Supabase project on the same machine. Studio, Storage, Realtime, Analytics
+and Edge Functions are disabled in `supabase/config.toml` — this project only needs
+Postgres, Auth, PostgREST and the local email sink.
+
+### Local email testing (Mailpit)
+
+Email confirmation is **disabled locally** (`[auth.email] enable_confirmations = false`)
+so sign-up returns a session immediately and e2e tests never depend on clicking an email
+link. That toggle lives only in `supabase/config.toml`; hosted Supabase keeps its own
+setting.
+
+Password-reset emails are still sent through GoTrue's local SMTP sink (Mailpit). Open
+**http://127.0.0.1:54424** to read captured messages; the reset link points at
+`/auth/callback?code=…&next=/reset-password` on the dashboard origin.
+
+### Redirect URLs (`VITE_DASHBOARD_URL`)
+
+Every redirect used by the app is built from `VITE_DASHBOARD_URL` — nothing is hardcoded:
+
+- sign-up confirmation → `<VITE_DASHBOARD_URL>/auth/callback`
+- password recovery → `<VITE_DASHBOARD_URL>/auth/callback?next=/reset-password`
+
+`supabase/config.toml` allows `http://localhost:5173/**`, `http://127.0.0.1:5173/**` and
+`http://127.0.0.1:4173/**` (the Playwright dev server). **Hosted Supabase:** add the same
+values in the dashboard under _Authentication → URL Configuration_ — set **Site URL** to
+the production dashboard origin and add `https://<dashboard-origin>/**` to **Redirect
+URLs** (at minimum `https://<dashboard-origin>/auth/callback`). A redirect URL that is not
+allow-listed is rejected by Supabase Auth.
+
+### Tests that need the local stack
+
+```bash
+pnpm supabase:start     # required before pnpm test:e2e, pnpm verify:rls and type generation
+pnpm test:e2e           # Playwright creates real users through the local Auth API
+```
 
 ```bash
 pnpm supabase:start     # first run pulls images and applies migrations
@@ -175,6 +205,46 @@ The browser client is `src/lib/supabase/client.ts` — a lazy, memoised
 `VITE_SUPABASE_ANON_KEY`. Typed data access for the signed-in user lives in
 `src/features/profile/api.ts`; no UI consumes it yet.
 
+## Authentication
+
+Routes: `/login`, `/signup`, `/forgot-password`, `/reset-password`, `/auth/callback` are
+public (the reset page requires a recovery session); `/dashboard` is wrapped in
+`ProtectedRoute`.
+
+```text
+main.tsx → App → ErrorBoundary → AppConfigProvider → AppProviders
+                                                    ├─ QueryClientProvider
+                                                    └─ AuthProvider  (session state + methods)
+                                                         └─ RouterProvider
+                                                              └─ ProtectedRoute → DashboardLayout
+```
+
+- **`AuthProvider`** (`src/features/auth/AuthProvider.tsx`) loads the initial session with
+  `getSession()`, subscribes to `onAuthStateChange`, and exposes `user`, `session`,
+  `isLoading`, `signIn`, `signUp`, `signOut` and `resetPassword`. It keeps the session in
+  memory only; token persistence is handled by supabase-js (never manually written to
+  storage and never logged).
+- **`ProtectedRoute`** (`src/features/auth/ProtectedRoute.tsx`) shows a minimal loading
+  state while `isLoading`, redirects anonymous visitors to `/login` with
+  `location.state.from`, and renders children for signed-in users. After sign-in the user
+  returns to the intended path; `from` and the callback's `next` are validated as in-app
+  paths (no open redirects).
+- **Auth API boundary** (`src/features/auth/api.ts`) is the only module allowed to call
+  `supabase.auth`. It maps Supabase errors to static, user-friendly messages (invalid
+  credentials, email already registered, email not confirmed, network, unknown) and never
+  returns raw provider text. Validation schemas live in `src/features/auth/schemas.ts`
+  (Zod + `zodResolver` with React Hook Form).
+- **Flows:** sign-up honours `requiresEmailConfirmation` (shows "Check your email" when a
+  confirmation is required, otherwise goes straight to `/dashboard`);
+  forgot-password always shows the same generic confirmation for non-network outcomes
+  (no account enumeration); `/reset-password` only renders with a recovery session and
+  otherwise redirects to `/forgot-password`; `/auth/callback` exchanges the PKCE `code`
+  via `exchangeCodeForSession` and redirects to the validated `next` path.
+- **Sign-out** lives in the dashboard sidebar and mobile drawer (`DashboardAccount`),
+  clears the session and performs a full navigation to `/` so all client state is reset.
+- Sign-up also creates the `public.profiles` row through the existing
+  `handle_new_user` trigger (verified in e2e).
+
 ## Design system
 
 - Dark-first theme built from CSS custom properties in `src/styles/globals.css`
@@ -197,6 +267,7 @@ The browser client is `src/lib/supabase/client.ts` — a lazy, memoised
 | Unknown route                  | `/404`-style `NotFoundPage` (client-side route, HTTP status stays 200 for the SPA)              |
 | Render error                   | Global `ErrorBoundary` with "Try again" + link home; route errors use the router `errorElement` |
 | Supabase request error         | Thrown as a descriptive `Error` from the profile helpers (no silent fallback)                   |
+| Auth failure                   | Mapped to static messages from `src/features/auth/api.ts`; raw Supabase errors are never shown  |
 
 ## Documentation
 
@@ -214,5 +285,8 @@ The browser client is `src/lib/supabase/client.ts` — a lazy, memoised
 - No `dangerouslySetInnerHTML` anywhere in the codebase.
 - Error screens never echo supplied values, and the error boundary never prints raw
   error text to users (details go to the console).
-- Authentication and route protection are still **PLANNED** (Step 1.3): until then the
-  dashboard is public and must not be deployed as a working product.
+- Components never call `supabase.auth` directly: all auth calls go through
+  `src/features/auth/api.ts`.
+- Passwords, tokens and full session objects are never logged or manually persisted.
+- Roles, organizations and tenant-scoped permissions are **PLANNED** for Phase 2; today
+  every authenticated user is simply a user with their own profile row.
