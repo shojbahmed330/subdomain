@@ -42,17 +42,18 @@ Deliberately **not** built in this step:
 
 ### Verification evidence (commands actually run)
 
-| Command                                            | Result                                                        |
-| -------------------------------------------------- | ------------------------------------------------------------- |
-| `pnpm install`                                     | exit 0                                                        |
-| `pnpm typecheck`                                   | exit 0, no diagnostics                                        |
-| `pnpm lint` (`--max-warnings 0`)                   | exit 0, 0 errors, 0 warnings, 37 files linted                 |
-| `pnpm format:check`                                | "All matched files use Prettier code style!"                  |
-| `pnpm test`                                        | 5 files / 26 tests passed                                     |
-| `pnpm build`                                       | exit 0, `dist/index.html` 0.80 kB, CSS 19.75 kB, JS 446.51 kB |
-| `pnpm test:e2e`                                    | 8 tests passed (Chromium, dev server on 127.0.0.1:4173)       |
-| `pnpm check`                                       | exit 0 (typecheck → lint → format:check → test → build)       |
-| `pnpm install --frozen-lockfile` from a clean copy | see completion report for the run                             |
+| Command                                        | Result                                                        |
+| ---------------------------------------------- | ------------------------------------------------------------- |
+| `pnpm install`                                 | exit 0                                                        |
+| `pnpm typecheck`                               | exit 0, no diagnostics                                        |
+| `pnpm lint` (`--max-warnings 0`)               | exit 0, 0 errors, 0 warnings, 38 files linted                 |
+| `pnpm format:check`                            | "All matched files use Prettier code style!"                  |
+| `pnpm test`                                    | 5 files / 26 tests passed                                     |
+| `pnpm build`                                   | exit 0, `dist/index.html` 0.80 kB, CSS 19.78 kB, JS 446.52 kB |
+| `pnpm test:e2e`                                | 8 tests passed (Chromium, dev server on 127.0.0.1:4173)       |
+| `pnpm check`                                   | exit 0 (typecheck → lint → format:check → test → build)       |
+| `git clone` → `pnpm install --frozen-lockfile` | exit 0, 247 packages, lockfile up to date                     |
+| `pnpm check` inside the clean clone            | exit 0, 26 tests passed, build succeeded                      |
 
 ### Known limitations
 

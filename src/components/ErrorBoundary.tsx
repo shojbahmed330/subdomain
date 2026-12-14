@@ -2,6 +2,7 @@ import { Component, type ErrorInfo, type ReactNode } from 'react';
 
 import { Button } from '@/components/ui/Button';
 import { buttonStyles } from '@/components/ui/button-styles';
+import { ROUTES } from '@/routes/paths';
 
 export interface ErrorBoundaryProps {
   readonly children: ReactNode;
@@ -58,7 +59,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
           </p>
           <div className="mt-6 flex flex-col gap-3 sm:flex-row">
             <Button onClick={this.handleRetry}>Try again</Button>
-            <a href="/" className={buttonStyles({ variant: 'secondary' })}>
+            <a href={ROUTES.home} className={buttonStyles({ variant: 'secondary' })}>
               Return to the home page
             </a>
           </div>
