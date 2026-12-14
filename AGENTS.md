@@ -17,8 +17,8 @@ control/build/serving planes is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Required workflow
 
-1. Work on `main` in `H:\Subdomain` (or a dedicated worktree); never in another product's
-   repository.
+1. Work on `main` in this repository root (or a dedicated worktree); never in another
+   product's repository.
 2. Every step ends with, in this order:
    1. `pnpm check`
    2. `pnpm test:e2e`
