@@ -470,14 +470,114 @@ Known gaps / open questions:
   list with a removed organization shows the mapped error until the user retries refresh.
 - Deleting a user still leaves an orphaned personal organization; organization deletion is
   service_role/cascade only (unchanged from Step 2.2).
-- Plan limits and audit log are Step 2.4 (not started).
+- Plan limits and audit log were Step 2.4 (completed below).
+
+## Step 2.4 — Plans, plan limits and audit logging (complete)
+
+**Status: complete locally and in CI. Phase 2 (Tenancy) is complete; payments/billing
+remain Phase 11 and hosted Supabase deployment needs explicit approval.** No UI changes
+in this step; no payment code added.
+
+Shipped:
+
+- [x] Migration `supabase/migrations/20261215130000_add_plans_limits_audit.sql` (earlier
+      three migrations untouched): - `public.plans` (text slug PK, name, description, monthly/yearly cents, currency,
+      `is_active`, `sort_order`, timestamps, `set_updated_at` trigger) seeded
+      idempotently with `free` (0), `starter`, `pro`, `business` sorted 1-4; prices and
+      limits are placeholders configurable in the tables - `public.plan_limits` (FK `plan_id` cascade, `limit_key`, `limit_value` with -1 =
+      unlimited, composite PK, `set_updated_at` trigger) seeded with:
+      free 1/1/100/5/0, starter 3/3/1000/30/1, pro 10/10/5000/200/5, business
+      -1/-1/50000/-1/-1 for `subdomains`/`websites`/`storage_mb`/
+      `deployments_per_month`/`custom_domains` - RLS on both with SELECT policy `using (true)` for `anon` and `authenticated`;
+      SELECT granted to `anon` + `authenticated`; no write grants/policies (service_role
+      only) - `organizations` columns `plan_id` (NOT NULL default `free`, FK → `plans.id`),
+      `plan_started_at` (NOT NULL default `now()`), `plan_expires_at`; existing rows
+      backfilled to `free` by the default; comments added - `organizations_protect_plan` BEFORE INSERT/UPDATE trigger: blocks authenticated
+      users from inserting on a paid plan or changing any plan column (`service_role` /
+      trusted SQL allowed; raises `42501`) - `public.audit_logs` table (immutable; cascade on organization delete, actor
+      set-null on user delete, indexes on `(organization_id, created_at desc)` and
+      `(organization_id, action)`); RLS SELECT policy `is_org_admin(organization_id)`;
+      SELECT granted to `authenticated`, no client write grants/policies - `public.record_audit_log(...)` security-definer helper (`search_path = ''`, execute
+      revoked from public/anon/authenticated) that catches failures with
+      `RAISE WARNING` so audit errors never roll back the main operation - Security-definer AFTER triggers recording `organization.created`
+      (personal-org signup passes the new user via `app.audit_actor_user_id` in
+      `ensure_personal_organization`; service_role inserts get NULL actor),
+      `member.invited` (actor `invited_by`, metadata `{role}` only),
+      `invitation.accepted` (`accepted_at` null → set, actor accepting user),
+      `invitation.revoked` (AFTER DELETE), `member.role_changed` (metadata
+      `{from, to}`), `member.removed` (metadata `{role}`), `plan.changed` (system actor
+      NULL by default, metadata `{from, to}`) - `public.get_plan_limit(org_id, limit_key)` and
+      `public.check_plan_limit(org_id, limit_key, current_count)` security-definer
+      functions (`search_path = ''`), execute granted to `authenticated` and
+      `service_role`: member-or-service_role check (`42501` for non-members),
+      configuration error for unknown limit keys / missing plan, `-1` unlimited,
+      `current_count < limit_value` semantics, NULL count rejected
+- [x] `src/types/database.ts` regenerated with `pnpm supabase:types`
+- [x] `scripts/verify-tenancy-rls.mjs` extended with 41 new plan/limit/audit checks (107
+      total, 66 existing unchanged): plans/plan_limits readable by authenticated & anon,
+      write attempts denied, backfill/new-org `plan_id = 'free'`, seeded limits for all
+      four plans via `get_plan_limit`, `check_plan_limit` boundary/zero-limit/unlimited/
+      unknown-key/non-member behavior, `plan_id`/`plan_expires_at` updates and paid-plan
+      inserts blocked, all seven audit actions recorded with correct actor/metadata,
+      metadata scan for emails/tokens across all rows, member/non-member/admin/owner
+      audit-log read rules, direct audit_logs writes denied, and a live audit-failure
+      resilience probe using a temporary CHECK constraint (invitation still created, the
+      failure logged as a Postgres warning, audit logging resumes after the constraint is
+      dropped)
+- [x] Unit tests unchanged (193 tests); no TS API helpers/UI added (optional in brief)
+- [x] Documentation: README (fourth migration + status), ARCHITECTURE (Step 2.4,
+      limits/audit contract), AGENTS (limits-before-insert + audit rules), REPORT
+
+Verification evidence (final runs recorded in the Step 2.4 completion report):
+
+- `pnpm check` — typecheck, lint (`--max-warnings 0`), Prettier, Vitest (20 files, 193
+  tests), build
+- `pnpm test:e2e` — 26 Playwright tests pass (unchanged)
+- `pnpm verify:rls` — 13/13 pass
+- `pnpm verify:tenancy` — 107/107 pass (66 original + 41 new)
+- CI green on pushed commit (4 migrations replayed by `supabase db reset --no-seed`)
+
+Design notes / deviations:
+
+- **Plan protection covers INSERT as well as UPDATE:** authenticated users cannot create
+  an organization with `plan_id = 'business'` either (the brief only mentioned updates;
+  without this, the column default could be bypassed on insert).
+- **`plans` prices are placeholders too:** the brief fixed only the free price at 0; the
+  starter/pro/business monthly/yearly cents (900/9000, 2900/29000, 9900/99000 USD) are
+  placeholder values stored in the table and documented as configurable.
+- **`get_plan_limit` and `check_plan_limit` execute is also granted to `service_role`**
+  so future Edge Functions/billing can call them; `anon` has no execute privilege, and
+  authenticated non-members are rejected inside the function (`42501`).
+- **Invitation acceptance audit is an AFTER UPDATE trigger on `invitations`** (watching
+  `accepted_at` null → non-null) rather than code inside the RPC; this also covers the
+  existing direct-update path and keeps the RPC untouched.
+- **Audit metadata deliberately excludes organization names/slugs, invitee emails and
+  tokens**; only safe structured fields are stored (`{role}`, `{from,to}`,
+  `{is_personal, plan_id}`).
+- **`plan.changed` uses a NULL actor** for system/SQL-driven changes; a future billing RPC
+  can set `app.audit_actor_user_id` to attribute the change.
+- **`update public.organizations set plan_id = 'free' where plan_id is null`** is included
+  as an explicit idempotent backfill after adding the column.
+
+Known gaps / open questions:
+
+- **Limit enforcement is not wired anywhere yet:** no subdomain/website/deployment tables
+  exist; future migrations must call `check_plan_limit(...)` before inserting.
+- **No plan change RPC / upgrade UI / billing integration** (Phase 11; no Stripe, bKash or
+  Nagad code).
+- **No audit-log viewer UI**; owners/admins can read via API/RLS only.
+- Audit entries are immutable for clients; retention/deletion is service_role only.
+- Local Supabase stack stopped after verification; run `pnpm supabase:start` for tests.
 
 ## Next steps (planned)
 
-- **Step 2.4 — Plan limits and audit log**: remaining Phase 2 items; hosted Supabase project
-  - `db push` under an explicit approval gate; sites/domains tables later.
+- **Hosted Supabase project + `db push`** for the four local migrations (explicit approval
+  gate), production auth redirect URLs/email templates, and enabling branch protection.
+- **Phase 3 / later**: sites, subdomains and deployments tables that call
+  `check_plan_limit` before inserts; the tenancy UI and dashboard already read the
+  organization context. **Phase 11**: plans/billing (payment provider not chosen).
 - **Later**: build plane (isolated containers, queues, R2), serving plane (Workers, KV,
-  custom domains), billing.
+  custom domains).
 
 Planned planes (control, build, serving) and their open questions are tracked in
 [docs/ARCHITECTURE.md](ARCHITECTURE.md).

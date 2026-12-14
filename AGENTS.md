@@ -96,6 +96,19 @@ Every completion report must include:
   organization list elsewhere, and keep organization-scoped TanStack Query keys prefixed
   with `['organizations', orgId, ...]` so switching clears stale data. Active organization
   selection is persisted per user (`livocal:active-org-id:<userId>`), never unscoped.
+- Plans, limits and audit rules: all plan limit checks must go through
+  `public.check_plan_limit(org_id, limit_key, current_count)` (and `get_plan_limit` for
+  display); never hardcode limit numbers in application code — read the `plans` /
+  `plan_limits` tables. Future tenant tables (subdomains, websites, deployments, custom
+  domains) must call `check_plan_limit` before inserting. Limit keys follow lowercase
+  snake_case (`subdomains`, `websites`, `storage_mb`, `deployments_per_month`,
+  `custom_domains`; `-1` = unlimited). `plans` and `plan_limits` are read-only reference
+  data for clients; `audit_logs` is written only through `public.record_audit_log(...)`
+  from security-definer triggers/RPCs — never write audit rows directly, never store
+  tokens/emails/secrets in audit metadata, and never update/delete audit rows from client
+  code. Organization plan columns (`plan_id`, `plan_started_at`, `plan_expires_at`) may
+  only be changed by service_role, trusted SQL, or a future billing RPC. Payment code
+  (Stripe/bKash/Nagad) is out of scope until Phase 11.
 - Database changes require a new migration + `pnpm supabase:types`; never edit an existing
   migration. Run `pnpm verify:rls` and `pnpm verify:tenancy` against the local stack before
   committing schema or policy changes.

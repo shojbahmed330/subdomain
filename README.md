@@ -8,7 +8,7 @@ Multi-tenant SaaS for publishing customer websites on their own subdomains
 > root domain and the dashboard origin both come from validated environment
 > configuration, so renaming the product or moving domains is a config change only.
 
-## Status: Phase 2, Step 2.3
+## Status: Phase 2, Step 2.4
 
 Phase 1 (Steps 1.1-1.4) is complete. Phase 2 is in progress:
 
@@ -27,9 +27,17 @@ Phase 1 (Steps 1.1-1.4) is complete. Phase 2 is in progress:
   context + clearly marked placeholder + links to built routes only, no fake counts), and
   permission-aware states cover loading, load errors with retry, empty organization lists
   and failed switches. **Built and verified against the local Supabase stack.**
-- **Not built yet:** sites, domains, deploys, billing, plan limits/audit log (Step 2.4)
-  and hosted Supabase deployment. **No demo data, charts, counters or success messages** —
-  nothing is faked.
+- **Plans, limits and audit log (2.4):** `plans` / `plan_limits` seeded with
+  free/starter/pro/business tiers and public read-only access, `organizations.plan_id`
+  (default `free`) protected from authenticated changes, immutable `audit_logs` written by
+  triggers for organization/member/invitation/plan actions and readable only by
+  organization owners/admins, and server-side `check_plan_limit` / `get_plan_limit`
+  functions ready for future site/subdomain tables. **Built and verified; no UI and no
+  limit enforcement wiring yet** (limits are not yet called before inserts because the
+  subdomain/website tables do not exist).
+- **Not built yet:** sites, domains, deploys, billing/payments (Phase 11) and hosted
+  Supabase deployment. **No demo data, charts, counters or success messages** — nothing is
+  faked.
 - A full local Supabase stack (Docker) is required for database work **and for
   `pnpm test:e2e`**; see [Supabase local development](#supabase-local-development).
 
@@ -233,6 +241,28 @@ The third migration, `20261215120000_add_accept_invitation_rpc.sql`, adds:
 - A fix to `ensure_personal_organization`: the slug base is trimmed **after** truncation,
   so email local parts whose 25th character is `-` no longer produce an invalid `--` slug
   that failed the slug CHECK (previously signup succeeded without a personal organization)
+
+The fourth migration, `20261215130000_add_plans_limits_audit.sql`, adds:
+
+- `public.plans` and `public.plan_limits`, seeded idempotently with placeholder
+  free/starter/pro/business tiers and limit keys `subdomains`, `websites`, `storage_mb`,
+  `deployments_per_month`, `custom_domains` (`-1` = unlimited). All values are configurable
+  in the tables — never hardcoded in application code. Readable by `anon` and
+  `authenticated`; writable only by `service_role`.
+- `organizations.plan_id` (default `free`, FK to `plans.id`), `plan_started_at`,
+  `plan_expires_at`; a trigger blocks authenticated users from setting/changing plan
+  columns.
+- `public.audit_logs` (immutable; RLS SELECT for organization owners/admins only, no
+  client INSERT/UPDATE/DELETE) populated by security-definer triggers through
+  `public.record_audit_log(...)` for `organization.created`, `member.invited`,
+  `invitation.accepted`, `invitation.revoked`, `member.role_changed`, `member.removed` and
+  `plan.changed`. Audit failures are logged as warnings and never roll back the main
+  operation; metadata never contains emails, tokens or secrets.
+- `public.get_plan_limit(org_id, limit_key)` and
+  `public.check_plan_limit(org_id, limit_key, current_count)` — security-definer helpers
+  for future phases; they require organization membership (or `service_role`) and raise a
+  configuration error for unknown limit keys. Limits are **not enforced yet** because the
+  site/subdomain tables do not exist; billing/payments are Phase 11 (not started).
 
 After changing the schema, regenerate the committed types:
 

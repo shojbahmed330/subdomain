@@ -3,6 +3,48 @@ export type Json = string | number | boolean | null | { [key: string]: Json | un
 export type Database = {
   public: {
     Tables: {
+      audit_logs: {
+        Row: {
+          action: string;
+          actor_user_id: string | null;
+          created_at: string;
+          id: string;
+          metadata: NonNullable<Json>;
+          organization_id: string;
+          target_id: string | null;
+          target_type: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          action: string;
+          actor_user_id?: string | null;
+          created_at?: string;
+          id?: string;
+          metadata?: NonNullable<Json>;
+          organization_id: string;
+          target_id?: string | null;
+          target_type?: string | null;
+        };
+        Update: {
+          action?: string;
+          actor_user_id?: string | null;
+          created_at?: string;
+          id?: string;
+          metadata?: NonNullable<Json>;
+          organization_id?: string;
+          target_id?: string | null;
+          target_type?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'audit_logs_organization_id_fkey';
+            columns: ['organization_id'];
+            isOneToOne: false;
+            referencedRelation: 'organizations';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
       invitations: {
         Row: {
           accepted_at: string | null;
@@ -90,6 +132,9 @@ export type Database = {
           id: string;
           is_personal: boolean;
           name: string;
+          plan_expires_at: string | null;
+          plan_id: string;
+          plan_started_at: string;
           slug: string;
           updated_at: string;
         };
@@ -99,6 +144,9 @@ export type Database = {
           id?: string;
           is_personal?: boolean;
           name: string;
+          plan_expires_at?: string | null;
+          plan_id?: string;
+          plan_started_at?: string;
           slug: string;
           updated_at?: string;
         };
@@ -107,7 +155,91 @@ export type Database = {
           id?: string;
           is_personal?: boolean;
           name?: string;
+          plan_expires_at?: string | null;
+          plan_id?: string;
+          plan_started_at?: string;
           slug?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'organizations_plan_id_fkey';
+            columns: ['plan_id'];
+            isOneToOne: false;
+            referencedRelation: 'plans';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      plan_limits: {
+        Row: {
+          created_at: string;
+          limit_key: string;
+          limit_value: number;
+          plan_id: string;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          limit_key: string;
+          limit_value: number;
+          plan_id: string;
+          updated_at?: string;
+        };
+        Update: {
+          created_at?: string;
+          limit_key?: string;
+          limit_value?: number;
+          plan_id?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'plan_limits_plan_id_fkey';
+            columns: ['plan_id'];
+            isOneToOne: false;
+            referencedRelation: 'plans';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      plans: {
+        Row: {
+          created_at: string;
+          currency: string;
+          description: string | null;
+          id: string;
+          is_active: boolean;
+          name: string;
+          price_monthly_cents: number;
+          price_yearly_cents: number;
+          sort_order: number;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          currency?: string;
+          description?: string | null;
+          id: string;
+          is_active?: boolean;
+          name: string;
+          price_monthly_cents?: number;
+          price_yearly_cents?: number;
+          sort_order?: number;
+          updated_at?: string;
+        };
+        Update: {
+          created_at?: string;
+          currency?: string;
+          description?: string | null;
+          id?: string;
+          is_active?: boolean;
+          name?: string;
+          price_monthly_cents?: number;
+          price_yearly_cents?: number;
+          sort_order?: number;
           updated_at?: string;
         };
         Relationships: [];
@@ -162,6 +294,10 @@ export type Database = {
     };
     Functions: {
       accept_invitation: { Args: { p_token: string }; Returns: string };
+      check_plan_limit: {
+        Args: { p_current_count: number; p_limit_key: string; p_org_id: string };
+        Returns: boolean;
+      };
       ensure_personal_organization: {
         Args: { target_user_id: string; user_email: string; user_full_name: string };
         Returns: string;
@@ -179,6 +315,7 @@ export type Database = {
           role: string;
         }[];
       };
+      get_plan_limit: { Args: { p_limit_key: string; p_org_id: string }; Returns: number };
       is_org_admin: { Args: { org_id: string }; Returns: boolean };
       is_org_member: { Args: { org_id: string }; Returns: boolean };
       list_organization_members: {
@@ -191,6 +328,17 @@ export type Database = {
           role: string;
           user_id: string;
         }[];
+      };
+      record_audit_log: {
+        Args: {
+          p_action: string;
+          p_actor_user_id: string;
+          p_metadata?: Json;
+          p_organization_id: string;
+          p_target_id: string;
+          p_target_type: string;
+        };
+        Returns: undefined;
       };
     };
     Enums: {

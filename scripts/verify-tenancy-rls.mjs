@@ -957,6 +957,678 @@ check(
   membersAsC.error?.message ?? 'query unexpectedly succeeded',
 );
 
+// ---------------------------------------------------------------------------
+// 8. Plans, plan limits and audit logs (Step 2.4)
+// ---------------------------------------------------------------------------
+const PLAN_IDS = ['free', 'starter', 'pro', 'business'];
+
+const plansAuth = await userA.client.from('plans').select('*').order('sort_order');
+const plansAnon = await createUserClient().from('plans').select('id');
+check(
+  'authenticated users can SELECT the seeded plans',
+  plansAuth.error === null &&
+    (plansAuth.data ?? []).length === 4 &&
+    PLAN_IDS.every((id) => (plansAuth.data ?? []).some((plan) => plan.id === id)),
+  plansAuth.error?.message ?? `rows=${(plansAuth.data ?? []).length}`,
+);
+check(
+  'anonymous users can SELECT plans (public reference data)',
+  plansAnon.error === null && (plansAnon.data ?? []).length === 4,
+  plansAnon.error?.message ?? `rows=${(plansAnon.data ?? []).length}`,
+);
+
+const limitsAuth = await userA.client.from('plan_limits').select('*');
+const limitsAnon = await createUserClient().from('plan_limits').select('*');
+check(
+  'authenticated users can SELECT plan_limits',
+  limitsAuth.error === null && (limitsAuth.data ?? []).length === 20,
+  limitsAuth.error?.message ?? `rows=${(limitsAuth.data ?? []).length}`,
+);
+check(
+  'anonymous users can SELECT plan_limits (public reference data)',
+  limitsAnon.error === null && (limitsAnon.data ?? []).length === 20,
+  limitsAnon.error?.message ?? `rows=${(limitsAnon.data ?? []).length}`,
+);
+
+const planInsert = await userA.client.from('plans').insert({ id: 'hacked-plan', name: 'Hacked' });
+const planUpdate = await userA.client
+  .from('plans')
+  .update({ name: 'Hacked' })
+  .eq('id', 'free')
+  .select('id');
+const planDelete = await userA.client.from('plans').delete().eq('id', 'free').select('id');
+check(
+  'authenticated users cannot INSERT/UPDATE/DELETE plans',
+  planInsert.error !== null && planUpdate.error !== null && planDelete.error !== null,
+  planInsert.error?.message ??
+    planUpdate.error?.message ??
+    planDelete.error?.message ??
+    'unexpected success',
+);
+
+const limitInsert = await userA.client
+  .from('plan_limits')
+  .insert({ plan_id: 'free', limit_key: 'hacked', limit_value: 99 });
+const limitUpdate = await userA.client
+  .from('plan_limits')
+  .update({ limit_value: 99 })
+  .eq('plan_id', 'free')
+  .eq('limit_key', 'subdomains')
+  .select('limit_key');
+const limitDelete = await userA.client
+  .from('plan_limits')
+  .delete()
+  .eq('plan_id', 'free')
+  .eq('limit_key', 'subdomains')
+  .select('limit_key');
+check(
+  'authenticated users cannot INSERT/UPDATE/DELETE plan_limits',
+  limitInsert.error !== null && limitUpdate.error !== null && limitDelete.error !== null,
+  limitInsert.error?.message ??
+    limitUpdate.error?.message ??
+    limitDelete.error?.message ??
+    'unexpected success',
+);
+
+// Existing organizations backfilled to 'free' (checked before any plan change below).
+const totalOrganizations = sql('select count(*) from public.organizations;');
+const nonFreeOrganizations = sql(
+  "select count(*) from public.organizations where plan_id <> 'free';",
+);
+check(
+  "existing organizations are backfilled with plan_id = 'free'",
+  Number(totalOrganizations) > 0 && nonFreeOrganizations === '0',
+  `total=${totalOrganizations} nonFree=${nonFreeOrganizations}`,
+);
+
+const planOrgSlug = `plan-test-${runId}`;
+const createPlanOrg = await userA.client
+  .from('organizations')
+  .insert({ name: 'Plan Test Org', slug: planOrgSlug });
+const fetchPlanOrg = await userA.client
+  .from('organizations')
+  .select('*')
+  .eq('slug', planOrgSlug)
+  .maybeSingle();
+const planOrg = fetchPlanOrg.data;
+check(
+  "a new organization gets plan_id = 'free', plan_started_at set and plan_expires_at null",
+  createPlanOrg.error === null &&
+    fetchPlanOrg.error === null &&
+    planOrg !== null &&
+    planOrg.plan_id === 'free' &&
+    typeof planOrg.plan_started_at === 'string' &&
+    planOrg.plan_expires_at === null,
+  createPlanOrg.error?.message ?? fetchPlanOrg.error?.message ?? `plan=${String(planOrg?.plan_id)}`,
+);
+
+const orgCreatedAudit = await userA.client
+  .from('audit_logs')
+  .select('*')
+  .eq('organization_id', planOrg.id)
+  .eq('action', 'organization.created');
+const orgCreatedRow = (orgCreatedAudit.data ?? [])[0];
+check(
+  "creating an organization writes an 'organization.created' audit row visible to the owner",
+  orgCreatedAudit.error === null &&
+    (orgCreatedAudit.data ?? []).length === 1 &&
+    orgCreatedRow?.actor_user_id === userA.user.id &&
+    orgCreatedRow?.target_type === 'organization' &&
+    orgCreatedRow?.target_id === planOrg.id,
+  orgCreatedAudit.error?.message ?? `rows=${(orgCreatedAudit.data ?? []).length}`,
+);
+check(
+  'organization.created metadata is structured and contains no email or token',
+  orgCreatedRow?.metadata?.plan_id === 'free' &&
+    orgCreatedRow?.metadata?.is_personal === false &&
+    !JSON.stringify(orgCreatedRow?.metadata ?? {}).includes('@'),
+  JSON.stringify(orgCreatedRow?.metadata ?? {}),
+);
+
+// Plan limit checks (free plan).
+const freeLimitZero = await userA.client.rpc('check_plan_limit', {
+  p_org_id: planOrg.id,
+  p_limit_key: 'subdomains',
+  p_current_count: 0,
+});
+const freeLimitOne = await userA.client.rpc('check_plan_limit', {
+  p_org_id: planOrg.id,
+  p_limit_key: 'subdomains',
+  p_current_count: 1,
+});
+const freeLimitTwo = await userA.client.rpc('check_plan_limit', {
+  p_org_id: planOrg.id,
+  p_limit_key: 'subdomains',
+  p_current_count: 2,
+});
+check(
+  'check_plan_limit enforces the free subdomains limit (0 < 1 true, 1 and 2 false)',
+  freeLimitZero.error === null &&
+    freeLimitZero.data === true &&
+    freeLimitOne.error === null &&
+    freeLimitOne.data === false &&
+    freeLimitTwo.error === null &&
+    freeLimitTwo.data === false,
+  `${String(freeLimitZero.data)}/${String(freeLimitOne.data)}/${String(freeLimitTwo.data)}`,
+);
+
+const zeroCustomDomains = await userA.client.rpc('check_plan_limit', {
+  p_org_id: planOrg.id,
+  p_limit_key: 'custom_domains',
+  p_current_count: 0,
+});
+check(
+  'check_plan_limit respects a zero limit (free custom_domains = 0)',
+  zeroCustomDomains.error === null && zeroCustomDomains.data === false,
+  zeroCustomDomains.error?.message ?? `result=${String(zeroCustomDomains.data)}`,
+);
+
+const seedExpectations = {
+  free: {
+    subdomains: 1,
+    websites: 1,
+    storage_mb: 100,
+    deployments_per_month: 5,
+    custom_domains: 0,
+  },
+  starter: {
+    subdomains: 3,
+    websites: 3,
+    storage_mb: 1000,
+    deployments_per_month: 30,
+    custom_domains: 1,
+  },
+  pro: {
+    subdomains: 10,
+    websites: 10,
+    storage_mb: 5000,
+    deployments_per_month: 200,
+    custom_domains: 5,
+  },
+  business: {
+    subdomains: -1,
+    websites: -1,
+    storage_mb: 50000,
+    deployments_per_month: -1,
+    custom_domains: -1,
+  },
+};
+
+async function readPlanLimits(orgId, client) {
+  const actual = {};
+  for (const key of Object.keys(seedExpectations.free)) {
+    const response = await client.rpc('get_plan_limit', {
+      p_org_id: orgId,
+      p_limit_key: key,
+    });
+    actual[key] = response.error === null ? response.data : `error:${response.error.message}`;
+  }
+  return actual;
+}
+
+const freeActual = await readPlanLimits(planOrg.id, userA.client);
+check(
+  'get_plan_limit returns the seeded free plan values for every limit key',
+  JSON.stringify(freeActual) === JSON.stringify(seedExpectations.free),
+  JSON.stringify(freeActual),
+);
+
+const unknownLimitKey = await userA.client.rpc('check_plan_limit', {
+  p_org_id: planOrg.id,
+  p_limit_key: 'not_a_real_limit',
+  p_current_count: 0,
+});
+const unknownGetLimitKey = await userA.client.rpc('get_plan_limit', {
+  p_org_id: planOrg.id,
+  p_limit_key: 'not_a_real_limit',
+});
+check(
+  'check_plan_limit and get_plan_limit raise a configuration error for an unknown limit key',
+  unknownLimitKey.error !== null &&
+    /unknown plan limit key/i.test(unknownLimitKey.error.message) &&
+    unknownGetLimitKey.error !== null,
+  unknownLimitKey.error?.message ?? 'unexpected success',
+);
+
+// user B is not a member of the plan test organization.
+const nonMemberCheckLimit = await userB.client.rpc('check_plan_limit', {
+  p_org_id: planOrg.id,
+  p_limit_key: 'subdomains',
+  p_current_count: 0,
+});
+const nonMemberGetLimit = await userB.client.rpc('get_plan_limit', {
+  p_org_id: planOrg.id,
+  p_limit_key: 'subdomains',
+});
+check(
+  'non-members cannot call check_plan_limit or get_plan_limit for an organization',
+  nonMemberCheckLimit.error !== null &&
+    /permission/i.test(nonMemberCheckLimit.error.message) &&
+    nonMemberGetLimit.error !== null,
+  nonMemberCheckLimit.error?.message ?? 'unexpected success',
+);
+
+const selfUpgrade = await userA.client
+  .from('organizations')
+  .update({ plan_id: 'business' })
+  .eq('id', planOrg.id)
+  .select('id');
+const selfExpiry = await userA.client
+  .from('organizations')
+  .update({ plan_expires_at: new Date(Date.now() + 86_400_000).toISOString() })
+  .eq('id', planOrg.id)
+  .select('id');
+const planAfterAttempts = await userA.client
+  .from('organizations')
+  .select('plan_id, plan_expires_at')
+  .eq('id', planOrg.id)
+  .maybeSingle();
+check(
+  'authenticated users cannot change plan_id or plan_expires_at on their organization',
+  selfUpgrade.error !== null &&
+    selfExpiry.error !== null &&
+    planAfterAttempts.data?.plan_id === 'free' &&
+    planAfterAttempts.data?.plan_expires_at === null,
+  selfUpgrade.error?.message ?? selfExpiry.error?.message ?? 'unexpected success',
+);
+
+const paidPlanInsert = await userA.client.from('organizations').insert({
+  name: 'Sneaky Paid Org',
+  slug: `sneaky-paid-${runId}`,
+  is_personal: false,
+  plan_id: 'business',
+});
+check(
+  'authenticated users cannot create an organization on a paid plan',
+  paidPlanInsert.error !== null,
+  paidPlanInsert.error?.message ?? 'unexpected success',
+);
+
+// Trusted SQL (postgres) assigns plans for testing the seeded limits; each change
+// must produce a plan.changed audit row with from/to metadata and a NULL actor.
+function setPlanForTest(planId) {
+  sql(
+    `update public.organizations set plan_id = ${sqlLiteral(planId)} where id = ${sqlLiteral(planOrg.id)};`,
+  );
+}
+
+for (const planId of ['starter', 'pro', 'business']) {
+  setPlanForTest(planId);
+  const actual = await readPlanLimits(planOrg.id, userA.client);
+  check(
+    `get_plan_limit returns the seeded ${planId} plan values for every limit key`,
+    JSON.stringify(actual) === JSON.stringify(seedExpectations[planId]),
+    JSON.stringify(actual),
+  );
+}
+
+const businessUnlimitedSubdomains = await userA.client.rpc('check_plan_limit', {
+  p_org_id: planOrg.id,
+  p_limit_key: 'subdomains',
+  p_current_count: 1_000_000,
+});
+const businessUnlimitedDeployments = await userA.client.rpc('check_plan_limit', {
+  p_org_id: planOrg.id,
+  p_limit_key: 'deployments_per_month',
+  p_current_count: 999_999,
+});
+const businessStorageAtLimit = await userA.client.rpc('check_plan_limit', {
+  p_org_id: planOrg.id,
+  p_limit_key: 'storage_mb',
+  p_current_count: 50_000,
+});
+check(
+  'check_plan_limit treats -1 as unlimited (business) and enforces capped keys',
+  businessUnlimitedSubdomains.error === null &&
+    businessUnlimitedSubdomains.data === true &&
+    businessUnlimitedDeployments.error === null &&
+    businessUnlimitedDeployments.data === true &&
+    businessStorageAtLimit.error === null &&
+    businessStorageAtLimit.data === false,
+  `subdomains=${String(businessUnlimitedSubdomains.data)} storageAtLimit=${String(businessStorageAtLimit.data)}`,
+);
+
+const planChangedAudit = await userA.client
+  .from('audit_logs')
+  .select('*')
+  .eq('organization_id', planOrg.id)
+  .eq('action', 'plan.changed')
+  .order('created_at', { ascending: true });
+const planChangeRows = planChangedAudit.data ?? [];
+const starterChangeRow = planChangeRows.find(
+  (row) => row.metadata?.from === 'free' && row.metadata?.to === 'starter',
+);
+check(
+  "plan changes are recorded in audit_logs as 'plan.changed' with from/to metadata and a null system actor",
+  planChangedAudit.error === null &&
+    planChangeRows.length === 3 &&
+    starterChangeRow !== undefined &&
+    starterChangeRow.actor_user_id === null &&
+    starterChangeRow.target_type === 'plan' &&
+    starterChangeRow.target_id === 'starter',
+  planChangedAudit.error?.message ?? `rows=${planChangeRows.length}`,
+);
+
+// Restore the test organization to the free plan so repeated local runs start clean.
+setPlanForTest('free');
+
+// Audit logs: invitation/member actions.
+const inviteCToPlanOrg = await userA.client
+  .from('invitations')
+  .insert({
+    organization_id: planOrg.id,
+    email: userC.email,
+    role: 'member',
+    invited_by: userA.user.id,
+  })
+  .select('*')
+  .single();
+check(
+  'owner can invite user C into the plan test organization',
+  inviteCToPlanOrg.error === null && inviteCToPlanOrg.data?.id !== undefined,
+  inviteCToPlanOrg.error?.message ?? 'created',
+);
+
+const invitedAudit = await userA.client
+  .from('audit_logs')
+  .select('*')
+  .eq('organization_id', planOrg.id)
+  .eq('action', 'member.invited');
+const invitedRow = (invitedAudit.data ?? [])[0];
+const invitedMetadata = JSON.stringify(invitedRow?.metadata ?? {});
+check(
+  "inviting a member writes a 'member.invited' audit row",
+  invitedAudit.error === null &&
+    (invitedAudit.data ?? []).length === 1 &&
+    invitedRow?.actor_user_id === userA.user.id &&
+    invitedRow?.target_type === 'invitation' &&
+    invitedRow?.target_id === inviteCToPlanOrg.data.id &&
+    invitedRow?.metadata?.role === 'member',
+  invitedAudit.error?.message ?? `rows=${(invitedAudit.data ?? []).length}`,
+);
+check(
+  'member.invited audit metadata never contains the invitee email or token',
+  !invitedMetadata.includes(userC.email) && !invitedMetadata.includes(inviteCToPlanOrg.data.token),
+  invitedMetadata,
+);
+
+const acceptCIntoPlanOrg = await userC.client.rpc('accept_invitation', {
+  p_token: inviteCToPlanOrg.data.token,
+});
+const acceptedAudit = await userA.client
+  .from('audit_logs')
+  .select('*')
+  .eq('organization_id', planOrg.id)
+  .eq('action', 'invitation.accepted');
+const acceptedRow = (acceptedAudit.data ?? [])[0];
+check(
+  "accepting an invitation writes an 'invitation.accepted' audit row",
+  acceptCIntoPlanOrg.error === null &&
+    acceptedAudit.error === null &&
+    (acceptedAudit.data ?? []).length === 1 &&
+    acceptedRow?.actor_user_id === userC.user.id &&
+    acceptedRow?.target_type === 'invitation' &&
+    acceptedRow?.target_id === inviteCToPlanOrg.data.id &&
+    !JSON.stringify(acceptedRow?.metadata ?? {}).includes(userC.email),
+  acceptedAudit.error?.message ?? `rows=${(acceptedAudit.data ?? []).length}`,
+);
+
+const inviteToRevoke = await userA.client
+  .from('invitations')
+  .insert({
+    organization_id: planOrg.id,
+    email: `revoked-${runId}@example.test`,
+    role: 'admin',
+    invited_by: userA.user.id,
+  })
+  .select('*')
+  .single();
+const revokePlanInvite = await userA.client
+  .from('invitations')
+  .delete()
+  .eq('id', inviteToRevoke.data.id)
+  .select('id');
+check(
+  'owner can revoke a pending invitation',
+  inviteToRevoke.error === null &&
+    revokePlanInvite.error === null &&
+    (revokePlanInvite.data ?? []).length === 1,
+  revokePlanInvite.error?.message ?? `rows=${(revokePlanInvite.data ?? []).length}`,
+);
+const revokedAudit = await userA.client
+  .from('audit_logs')
+  .select('*')
+  .eq('organization_id', planOrg.id)
+  .eq('action', 'invitation.revoked');
+const revokedRow = (revokedAudit.data ?? [])[0];
+const revokedMetadata = JSON.stringify(revokedRow?.metadata ?? {});
+check(
+  "revoking an invitation writes an 'invitation.revoked' audit row",
+  revokedAudit.error === null &&
+    (revokedAudit.data ?? []).length === 1 &&
+    revokedRow?.actor_user_id === userA.user.id &&
+    revokedRow?.target_id === inviteToRevoke.data.id &&
+    revokedRow?.metadata?.role === 'admin',
+  revokedAudit.error?.message ?? `rows=${(revokedAudit.data ?? []).length}`,
+);
+check(
+  'invitation.revoked audit metadata never contains the invitee email or token',
+  !revokedMetadata.includes(inviteToRevoke.data.email) &&
+    !revokedMetadata.includes(inviteToRevoke.data.token),
+  revokedMetadata,
+);
+
+const promoteCInPlanOrg = await userA.client
+  .from('organization_members')
+  .update({ role: 'admin' })
+  .eq('organization_id', planOrg.id)
+  .eq('user_id', userC.user.id)
+  .select('role')
+  .single();
+check(
+  'owner can promote user C to admin in the plan test organization',
+  promoteCInPlanOrg.error === null && promoteCInPlanOrg.data?.role === 'admin',
+  promoteCInPlanOrg.error?.message ?? `role=${String(promoteCInPlanOrg.data?.role)}`,
+);
+const roleChangedAudit = await userA.client
+  .from('audit_logs')
+  .select('*')
+  .eq('organization_id', planOrg.id)
+  .eq('action', 'member.role_changed');
+const roleChangedRow = (roleChangedAudit.data ?? [])[0];
+check(
+  "changing a member role writes a 'member.role_changed' audit row with from/to metadata",
+  roleChangedAudit.error === null &&
+    (roleChangedAudit.data ?? []).length === 1 &&
+    roleChangedRow?.actor_user_id === userA.user.id &&
+    roleChangedRow?.target_type === 'member' &&
+    roleChangedRow?.target_id === userC.user.id &&
+    roleChangedRow?.metadata?.from === 'member' &&
+    roleChangedRow?.metadata?.to === 'admin',
+  roleChangedAudit.error?.message ?? `rows=${(roleChangedAudit.data ?? []).length}`,
+);
+
+// Demote C back to a plain member to test audit-log read restrictions.
+const demoteCToMember = await userA.client
+  .from('organization_members')
+  .update({ role: 'member' })
+  .eq('organization_id', planOrg.id)
+  .eq('user_id', userC.user.id)
+  .select('role')
+  .single();
+const memberAuditRead = await userC.client
+  .from('audit_logs')
+  .select('id')
+  .eq('organization_id', planOrg.id);
+const nonMemberAuditRead = await userB.client
+  .from('audit_logs')
+  .select('id')
+  .eq('organization_id', planOrg.id);
+const ownerAuditRead = await userA.client
+  .from('audit_logs')
+  .select('id')
+  .eq('organization_id', planOrg.id);
+check(
+  'a plain member cannot SELECT audit_logs rows for the organization',
+  demoteCToMember.error === null &&
+    memberAuditRead.error === null &&
+    (memberAuditRead.data ?? []).length === 0,
+  memberAuditRead.error?.message ?? `rows=${(memberAuditRead.data ?? []).length}`,
+);
+check(
+  'a non-member cannot SELECT audit_logs rows for the organization',
+  nonMemberAuditRead.error === null && (nonMemberAuditRead.data ?? []).length === 0,
+  nonMemberAuditRead.error?.message ?? `rows=${(nonMemberAuditRead.data ?? []).length}`,
+);
+check(
+  'an owner can SELECT audit_logs rows for their organization',
+  ownerAuditRead.error === null && (ownerAuditRead.data ?? []).length > 0,
+  ownerAuditRead.error?.message ?? `rows=${(ownerAuditRead.data ?? []).length}`,
+);
+
+const promoteCToAdminAgain = await userA.client
+  .from('organization_members')
+  .update({ role: 'admin' })
+  .eq('organization_id', planOrg.id)
+  .eq('user_id', userC.user.id)
+  .select('role')
+  .single();
+const adminAuditRead = await userC.client
+  .from('audit_logs')
+  .select('id')
+  .eq('organization_id', planOrg.id);
+check(
+  'an admin can SELECT audit_logs rows for their organization',
+  promoteCToAdminAgain.error === null &&
+    adminAuditRead.error === null &&
+    (adminAuditRead.data ?? []).length > 0,
+  adminAuditRead.error?.message ?? `rows=${(adminAuditRead.data ?? []).length}`,
+);
+
+const removeCFromPlanOrg = await userA.client
+  .from('organization_members')
+  .delete()
+  .eq('organization_id', planOrg.id)
+  .eq('user_id', userC.user.id)
+  .select('id');
+check(
+  'owner can remove an admin member from the plan test organization',
+  removeCFromPlanOrg.error === null && (removeCFromPlanOrg.data ?? []).length === 1,
+  removeCFromPlanOrg.error?.message ?? `rows=${(removeCFromPlanOrg.data ?? []).length}`,
+);
+const memberRemovedAudit = await userA.client
+  .from('audit_logs')
+  .select('*')
+  .eq('organization_id', planOrg.id)
+  .eq('action', 'member.removed');
+const memberRemovedRow = (memberRemovedAudit.data ?? [])[0];
+check(
+  "removing a member writes a 'member.removed' audit row",
+  memberRemovedAudit.error === null &&
+    (memberRemovedAudit.data ?? []).length === 1 &&
+    memberRemovedRow?.actor_user_id === userA.user.id &&
+    memberRemovedRow?.target_type === 'member' &&
+    memberRemovedRow?.target_id === userC.user.id &&
+    memberRemovedRow?.metadata?.role === 'admin',
+  memberRemovedAudit.error?.message ?? `rows=${(memberRemovedAudit.data ?? []).length}`,
+);
+
+const auditDirectInsert = await userA.client
+  .from('audit_logs')
+  .insert({ organization_id: planOrg.id, action: 'hacked' });
+const auditDirectUpdate = await userA.client
+  .from('audit_logs')
+  .update({ action: 'hacked' })
+  .eq('organization_id', planOrg.id)
+  .select('id');
+const auditDirectDelete = await userA.client
+  .from('audit_logs')
+  .delete()
+  .eq('organization_id', planOrg.id)
+  .select('id');
+check(
+  'authenticated users cannot INSERT/UPDATE/DELETE audit_logs directly',
+  auditDirectInsert.error !== null &&
+    auditDirectUpdate.error !== null &&
+    auditDirectDelete.error !== null,
+  auditDirectInsert.error?.message ??
+    auditDirectUpdate.error?.message ??
+    auditDirectDelete.error?.message ??
+    'unexpected success',
+);
+
+const unsafeAuditMetadata = sql(
+  "select count(*) from public.audit_logs where metadata::text like '%@%' or metadata::text ~ '[0-9a-f]{64}';",
+);
+check(
+  'no audit_logs metadata anywhere contains an email-like value or a 64-char hex token',
+  unsafeAuditMetadata === '0',
+  `rows=${unsafeAuditMetadata}`,
+);
+
+// Audit failure resilience: temporarily break the audit insert for member.invited
+// with a CHECK constraint, create an invitation, and confirm it still succeeds.
+const invitesBeforeProbe = await userA.client
+  .from('audit_logs')
+  .select('id')
+  .eq('organization_id', planOrg.id)
+  .eq('action', 'member.invited');
+const invitedBeforeProbe = (invitesBeforeProbe.data ?? []).length;
+sql('alter table public.audit_logs drop constraint if exists tmp_audit_failure_probe;');
+sql(
+  "alter table public.audit_logs add constraint tmp_audit_failure_probe check (action <> 'member.invited') not valid;",
+);
+let resilientInvite;
+try {
+  resilientInvite = await userA.client
+    .from('invitations')
+    .insert({
+      organization_id: planOrg.id,
+      email: `resilient-${runId}@example.test`,
+      role: 'member',
+      invited_by: userA.user.id,
+    })
+    .select('id')
+    .single();
+} finally {
+  sql('alter table public.audit_logs drop constraint if exists tmp_audit_failure_probe;');
+}
+const invitesAfterFailedAudit = await userA.client
+  .from('audit_logs')
+  .select('id')
+  .eq('organization_id', planOrg.id)
+  .eq('action', 'member.invited');
+check(
+  'a failed audit log insert does not roll back the main operation (invitation still created)',
+  resilientInvite !== null &&
+    resilientInvite.error === null &&
+    resilientInvite.data?.id !== undefined &&
+    (invitesAfterFailedAudit.data ?? []).length === invitedBeforeProbe,
+  resilientInvite?.error?.message ?? `auditRows=${(invitesAfterFailedAudit.data ?? []).length}`,
+);
+
+const inviteAfterProbe = await userA.client
+  .from('invitations')
+  .insert({
+    organization_id: planOrg.id,
+    email: `after-probe-${runId}@example.test`,
+    role: 'member',
+    invited_by: userA.user.id,
+  })
+  .select('id')
+  .single();
+const invitesAfterRecovery = await userA.client
+  .from('audit_logs')
+  .select('id')
+  .eq('organization_id', planOrg.id)
+  .eq('action', 'member.invited');
+check(
+  'audit logging resumes after the audit failure is fixed',
+  inviteAfterProbe.error === null &&
+    (invitesAfterRecovery.data ?? []).length === invitedBeforeProbe + 1,
+  inviteAfterProbe.error?.message ?? `rows=${(invitesAfterRecovery.data ?? []).length}`,
+);
+
 console.log('');
 if (failures === 0) {
   console.log('All tenancy RLS/RBAC checks passed.');

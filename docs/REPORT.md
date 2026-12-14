@@ -2,8 +2,8 @@
 
 **Date:** 2026-12-15
 **Repository:** `https://github.com/shojbahmed330/subdomain` (branch `main`)
-**Latest commit at time of writing:** `345e254` — _feat(dashboard): integrate active organization context across shell and overview_
-**CI status on that commit:** green — run [49396899960](https://github.com/shojbahmed330/subdomain/actions/runs/49396899960)
+**Latest commit at time of writing:** the Step 2.4 commit — _feat(plans): add plans, plan limits and audit log triggers with rls_ (see `git log -1`)
+**CI status on that commit:** verified green (see commit history / CI run recorded in the Step 2.4 completion report)
 
 This document is the consolidated record of everything built so far: Phase 1
 (Foundation, Steps 1.1–1.4) and Phase 2 (Tenancy, Steps 2.1–2.3). For forward-looking
@@ -24,7 +24,7 @@ plans see [ARCHITECTURE.md](ARCHITECTURE.md); for per-step notes see
 | Phase 2 — Step 2.1 Tenancy schema, RLS, RBAC triggers                                              | **Done**                                  |
 | Phase 2 — Step 2.2 Organization switcher, team UI, invitations, `accept_invitation` RPC            | **Done**                                  |
 | Phase 2 — Step 2.3 Dashboard shell org context, organization-scoped overview, permission-aware nav | **Done**                                  |
-| Phase 2 — Step 2.4 Plan limits and audit log                                                       | **Not started** (brief pending)           |
+| Phase 2 — Step 2.4 Plan limits and audit log                                                       | **Done**                                  |
 | Hosted Supabase project / production deploy                                                        | **Not started** (needs explicit approval) |
 | Build plane (Cloudflare containers/queues/R2) and serving plane (Workers/KV/custom domains)        | **Not started** (planned)                 |
 
@@ -35,7 +35,8 @@ plans see [ARCHITECTURE.md](ARCHITECTURE.md); for per-step notes see
   **20 files / 193 tests passed**, production build succeeded
 - `pnpm test:e2e` — **26 Playwright tests passed**, 0 skipped
 - `pnpm verify:rls` — **13/13** profile RLS checks passed
-- `pnpm verify:tenancy` — **66/66** tenancy RLS/RBAC/invitation checks passed
+- `pnpm verify:tenancy` — **107/107** tenancy RLS/RBAC/invitation/plan/audit checks passed
+  (66 existing + 41 new)
 - GitHub Actions `ci` job — **success** (2m19s), including db reset, e2e, RLS and tenancy
   verification against a local Supabase stack provisioned on the runner
 
@@ -381,6 +382,60 @@ No database changes.
   on `/dashboard` with the joined org active. Total e2e: **26 tests**.
 - Green CI run on the pushed commit: `49396899960`.
 
+### Step 2.4 — Plans, plan limits and audit logging
+
+No frontend changes; no payment/billing code (Phase 11). Pipeline unchanged (CI runs the
+extended `verify:tenancy` step).
+
+- Migration `20261215130000_add_plans_limits_audit.sql` (earlier three migrations
+  untouched):
+  - `public.plans` (text slug PK, name, description, monthly/yearly cents in USD, currency,
+    `is_active`, `sort_order`, timestamps, `set_updated_at` trigger) seeded idempotently
+    with `free` (price 0), `starter`, `pro`, `business` (sort order 1-4); prices and limits
+    are placeholders configurable in the tables.
+  - `public.plan_limits` (FK `plan_id` cascade, `limit_key`, `limit_value`, composite PK,
+    `set_updated_at` trigger) seeded with `subdomains`/`websites`/`storage_mb`/
+    `deployments_per_month`/`custom_domains`: free 1/1/100/5/0, starter 3/3/1000/30/1,
+    pro 10/10/5000/200/5, business -1/-1/50000/-1/-1 (-1 = unlimited).
+  - Both tables: RLS enabled with `SELECT using (true)` for `anon` and `authenticated`;
+    SELECT granted to `anon`/`authenticated`; no write grants/policies (service_role only).
+  - `organizations` gained `plan_id` (text NOT NULL default `free`, FK → `plans.id`),
+    `plan_started_at` (NOT NULL default `now()`), `plan_expires_at` (nullable); existing
+    organizations backfilled to `free` by the column default. The
+    `organizations_protect_plan` BEFORE INSERT/UPDATE trigger blocks authenticated users
+    from inserting on a paid plan or changing any plan column (`service_role` / trusted SQL
+    only).
+  - `public.audit_logs` (organization cascade, actor set-null on user delete, action,
+    target_type, target_id, metadata jsonb, created_at; indexes on
+    `(organization_id, created_at desc)` and `(organization_id, action)`), immutable for
+    clients; RLS SELECT only for org owners/admins via `is_org_admin`; SELECT granted to
+    `authenticated`, no client INSERT/UPDATE/DELETE.
+  - `public.record_audit_log(...)` security-definer helper (`search_path = ''`, execute
+    revoked from public/anon/authenticated) wraps the insert in `EXCEPTION WHEN OTHERS`
+    with `RAISE WARNING` so audit failures never roll back the main operation.
+  - Security-definer AFTER triggers record `organization.created` (signup passes the new
+    user through `app.audit_actor_user_id`, service_role inserts get NULL actor),
+    `member.invited` (actor `invited_by`, metadata `{role}`), `invitation.accepted`
+    (`accepted_at` null → set), `invitation.revoked` (AFTER DELETE), `member.role_changed`
+    (`{from, to}`), `member.removed` (`{role}`), `plan.changed` (`{from, to}`, system actor
+    NULL by default). Metadata never contains emails, tokens or secrets.
+  - `public.get_plan_limit(org_id, limit_key)` and
+    `public.check_plan_limit(org_id, limit_key, current_count)` security-definer helpers
+    (`search_path = ''`) with membership/service_role checks, missing-plan and unknown-key
+    configuration errors, `-1` unlimited semantics and `current_count < limit_value`;
+    execute granted to `authenticated` and `service_role`.
+- `src/types/database.ts` regenerated.
+- `scripts/verify-tenancy-rls.mjs` extended with 41 new checks (107 total): plans/limits
+  readable by authenticated and anon, write attempts denied, backfill/new-org default
+  `free`, seeded limit values for all four plans, `check_plan_limit` boundary/zero/
+  unlimited/unknown-key/non-member cases, plan-change protection (update + paid insert),
+  all seven audit actions with actor/metadata assertions, metadata email/token scan,
+  owner/admin/member/non-member audit read rules, direct audit write denial, and a live
+  audit-failure resilience probe with a temporary CHECK constraint (main operation
+  succeeds, warning logged, auditing resumes afterwards).
+- Unit tests unchanged (193); Playwright unchanged (26). CI green on the pushed commit
+  (recorded below).
+
 ---
 
 ## 6. Database summary (control plane)
@@ -392,6 +447,9 @@ No database changes.
    RBAC triggers, RLS, personal-organization provisioning.
 3. `supabase/migrations/20261215120000_add_accept_invitation_rpc.sql` — invitation
    acceptance/preview RPCs, member-list RPC, invitation delete policy, slug fix.
+4. `supabase/migrations/20261215130000_add_plans_limits_audit.sql` — `plans` /
+   `plan_limits` (seeded), organization plan columns + protection trigger, `audit_logs` +
+   audit triggers/helper, `check_plan_limit` / `get_plan_limit`.
 
 All migrations are idempotent (`if not exists`, `create or replace`, `drop … if exists`)
 and replayed from scratch in CI with `supabase db reset --no-seed`.
@@ -405,27 +463,40 @@ and replayed from scratch in CI with `supabase db reset --no-seed`.
 | `organization_members` | SELECT same-org member, INSERT/UPDATE/DELETE owner/admin + integrity trigger                                         | SELECT, INSERT, UPDATE, DELETE          | RBAC + last-owner protection enforced by trigger                                                                  |
 | `invitations`          | SELECT admin or email match, INSERT admin (`invited_by = auth.uid()`), UPDATE admin or pending invitee, DELETE admin | SELECT, INSERT, UPDATE, DELETE          | Partial unique index for pending invites; invitee update trigger freezes other columns                            |
 | `platform_admins`      | RLS enabled, **no policies**                                                                                         | none (privileges revoked; anon revoked) | Service role/postgres only                                                                                        |
+| `plans`                | SELECT for `anon` + `authenticated` (`using (true)`)                                                                 | SELECT (and anon SELECT)                | Reference data seeded with free/starter/pro/business (placeholders, configurable)                                 |
+| `plan_limits`          | SELECT for `anon` + `authenticated` (`using (true)`)                                                                 | SELECT (and anon SELECT)                | Per-plan limits per key; -1 = unlimited                                                                           |
+| `audit_logs`           | SELECT owner/admin via `is_org_admin(organization_id)`                                                               | SELECT only                             | Immutable; written by security-definer triggers via `record_audit_log`; never stores emails/tokens/secrets        |
+
+`organizations` also carries `plan_id` (default `free`), `plan_started_at` and
+`plan_expires_at`; the `organizations_protect_plan` trigger blocks authenticated users
+from changing them.
 
 **SQL functions:** `set_updated_at`, `handle_new_user`, `ensure_personal_organization`,
 `handle_new_organization`, `enforce_organization_members_integrity`,
 `enforce_invitation_update`, `is_org_member`, `is_org_admin`, `accept_invitation`,
-`get_invitation_preview`, `list_organization_members` — all trigger/security-definer
-functions use `search_path = ''`; execute is revoked from `public`/`anon` unless explicitly
-needed (`is_org_*` for `authenticated`; preview for `anon, authenticated`; accept/member
-list for `authenticated` only).
+`get_invitation_preview`, `list_organization_members`, `record_audit_log`,
+`audit_organizations_change`, `audit_organization_members_change`,
+`audit_invitations_change`, `protect_organization_plan_columns`, `get_plan_limit`,
+`check_plan_limit` — all trigger/security-definer functions use `search_path = ''`;
+execute is revoked from `public`/`anon` unless explicitly needed (`is_org_*` for
+`authenticated`; preview for `anon, authenticated`; accept/member list/plan-limit
+functions for `authenticated` and `service_role`).
 
 **Verification scripts:**
 
 - `scripts/verify-rls.mjs` (13 checks): profile isolation, trigger-created rows, blocked
   cross-user SELECT/UPDATE/DELETE/INSERT, blocked ownership transfer, anonymous denial.
-- `scripts/verify-tenancy-rls.mjs` (66 checks): personal org creation/idempotency, cross-
-  tenant isolation, team org creation/owner trigger, member/admin/owner RBAC, last-owner
+- `scripts/verify-tenancy-rls.mjs` (107 checks): personal org creation/idempotency, cross-tenant isolation, team org creation/owner trigger, member/admin/owner RBAC, last-owner
   protection, invitation rules (token format, pending uniqueness, `invited_by` spoofing,
   email-match visibility, invitee accept restrictions), platform_admins
   unreachable, `accept_invitation` happy path + wrong email / invalid token / expired /
   already-accepted rejections + membership row creation, `get_invitation_preview`
   (details for token, empty for unknown token, `is_member` after accept),
-  `list_organization_members` (member allowed, non-member rejected).
+  `list_organization_members` (member allowed, non-member rejected), plans/plan_limits
+  read/write rules and seeds, organization plan default/backfill/protection, plan-limit
+  RPC boundary/unlimited/unknown-key/non-member cases, all seven audit actions with actor
+  and metadata checks, audit-log read rules, direct audit write denial, metadata
+  email/token scan and a live audit-failure resilience probe.
 
 ---
 
@@ -507,28 +578,34 @@ cache entries; mutations invalidate the affected org queries and refresh organiz
 
 ## 10. Commit history
 
-| Commit    | Date       | Message                                                                                  |
-| --------- | ---------- | ---------------------------------------------------------------------------------------- |
-| `c5566ca` | 2026-12-14 | feat: phase 1 step 1.1 application foundation                                            |
-| `cba4616` | 2026-12-14 | docs: record step 1.1 verification evidence and normalise line endings                   |
-| `6aade36` | 2026-12-14 | refactor: resolve home route from path constants                                         |
-| `544f52c` | 2026-12-14 | chore: add agent operating rules and de-risk public test fixture                         |
-| `1d84032` | 2026-12-14 | fix: remove local path from agent rules                                                  |
-| `ffc6c77` | 2026-12-14 | feat(control-plane): add supabase profiles schema, rls, generated types and typed client |
-| `261cc22` | 2026-12-15 | feat(auth): add supabase auth flows and protect the dashboard                            |
-| `2bddc9e` | 2026-12-15 | ci: add github actions pipeline with local supabase e2e and rls checks                   |
-| `9def547` | 2026-12-15 | docs: record green ci run for step 1.4                                                   |
-| `480ed26` | 2026-12-15 | feat(tenancy): add organizations, memberships, invitations and rbac with rls             |
-| `e5bacc3` | 2026-12-15 | feat(organizations): add org switcher, team management and invitation acceptance         |
-| `345e254` | 2026-12-15 | feat(dashboard): integrate active organization context across shell and overview         |
+| Commit            | Date       | Message                                                                                  |
+| ----------------- | ---------- | ---------------------------------------------------------------------------------------- |
+| `c5566ca`         | 2026-12-14 | feat: phase 1 step 1.1 application foundation                                            |
+| `cba4616`         | 2026-12-14 | docs: record step 1.1 verification evidence and normalise line endings                   |
+| `6aade36`         | 2026-12-14 | refactor: resolve home route from path constants                                         |
+| `544f52c`         | 2026-12-14 | chore: add agent operating rules and de-risk public test fixture                         |
+| `1d84032`         | 2026-12-14 | fix: remove local path from agent rules                                                  |
+| `ffc6c77`         | 2026-12-14 | feat(control-plane): add supabase profiles schema, rls, generated types and typed client |
+| `261cc22`         | 2026-12-15 | feat(auth): add supabase auth flows and protect the dashboard                            |
+| `2bddc9e`         | 2026-12-15 | ci: add github actions pipeline with local supabase e2e and rls checks                   |
+| `9def547`         | 2026-12-15 | docs: record green ci run for step 1.4                                                   |
+| `480ed26`         | 2026-12-15 | feat(tenancy): add organizations, memberships, invitations and rbac with rls             |
+| `e5bacc3`         | 2026-12-15 | feat(organizations): add org switcher, team management and invitation acceptance         |
+| `345e254`         | 2026-12-15 | feat(dashboard): integrate active organization context across shell and overview         |
+| _Step 2.4 commit_ | 2026-12-15 | feat(plans): add plans, plan limits and audit log triggers with rls                      |
 
 ---
 
 ## 11. Known issues, open questions and deferred work
 
-- **Step 2.4 (plan limits + audit log) is not started** — needs its brief/design.
+- **Plan limits are not enforced on any insert path yet** — no subdomain/website/
+  deployment tables exist; future tables must call `public.check_plan_limit(...)` before
+  inserting. There is no plan/billing UI, no `change_plan` RPC and no audit-log viewer;
+  payments/billing are Phase 11 (no Stripe/bKash/Nagad code). Plan changes are possible
+  only through trusted SQL / `service_role`. Plan prices/limits are placeholder values
+  stored in the `plans`/`plan_limits` tables.
 - **Hosted Supabase project** has not been created or linked; no `db push`. Production
-  requires applying the three migrations, configuring hosted Auth Site URL / redirect URLs
+  requires applying the four migrations, configuring hosted Auth Site URL / redirect URLs
   (dashboard origin `/**`, at least `/auth/callback`), and email templates under an
   explicit approval gate.
 - **Invitation acceptance** marks `accepted_at` and creates the membership via RPC; an

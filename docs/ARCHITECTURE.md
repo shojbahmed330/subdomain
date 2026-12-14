@@ -18,14 +18,14 @@ Two hard constraints shape every plane below:
 
 ## 2. Planes
 
-| Plane         | Responsibility                                          | Technology                                                                 | Status                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| ------------- | ------------------------------------------------------- | -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Dashboard SPA | Operator UI: overview, sites, domains, deploys, billing | React, Vite, TypeScript, Tailwind, React Router, TanStack Query, RHF + Zod | **BUILT**: shell, routing, tokens, env validation, error handling, auth pages, AuthProvider and ProtectedRoute, organization switcher, active-organization context in the shell, permission-aware navigation, organization-scoped overview, team management page, invitation acceptance page. Screens for sites/domains/deploys/billing are **PLANNED**                                                                                                                                               |
-| Control plane | Tenancy, auth, metadata, jobs, RLS, consent/audit       | Supabase (Postgres, Auth, RLS, Storage, Edge Functions)                    | **BUILT**: `profiles` table + auth flows (email sign-up/sign-in/sign-out/password reset), tenancy schema (`organizations`, `organization_members`, `invitations`, `platform_admins`) with RLS, DB-enforced RBAC and personal-org trigger, generated types, typed browser client. Tenancy **UI** (org switcher, team management, invitations) is **BUILT** for Steps 2.1-2.2; plan limits and audit log are **PLANNED** for Step 2.4; other tables (sites, domains) and Edge Functions are **PLANNED** |
-| Build plane   | Pull a customer's site, install, build, store artefacts | Cloudflare Workers, Containers, Queues, R2                                 | **PLANNED**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| Serving plane | Serve published sites on subdomains and custom domains  | Cloudflare Workers, R2, KV                                                 | **PLANNED**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| Edge/DNS      | Wildcard DNS, custom-domain validation, certificates    | Cloudflare                                                                 | **PLANNED**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| CI            | Typecheck, lint, format, unit tests, build, e2e, RLS    | GitHub Actions                                                             | **BUILT**: `.github/workflows/ci.yml` â€” one sequential `ci` job on push/PR to `main`; local Supabase stack provisioned on the runner                                                                                                                                                                                                                                                                                                                                                                |
+| Plane         | Responsibility                                          | Technology                                                                 | Status                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ------------- | ------------------------------------------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Dashboard SPA | Operator UI: overview, sites, domains, deploys, billing | React, Vite, TypeScript, Tailwind, React Router, TanStack Query, RHF + Zod | **BUILT**: shell, routing, tokens, env validation, error handling, auth pages, AuthProvider and ProtectedRoute, organization switcher, active-organization context in the shell, permission-aware navigation, organization-scoped overview, team management page, invitation acceptance page. Screens for sites/domains/deploys/billing are **PLANNED**                                                                                                                                                                                                                                                                                          |
+| Control plane | Tenancy, auth, metadata, jobs, RLS, consent/audit       | Supabase (Postgres, Auth, RLS, Storage, Edge Functions)                    | **BUILT**: `profiles` table + auth flows (email sign-up/sign-in/sign-out/password reset), tenancy schema (`organizations`, `organization_members`, `invitations`, `platform_admins`) with RLS, DB-enforced RBAC and personal-org trigger, generated types, typed browser client. Tenancy **UI** (org switcher, team management, invitations) is **BUILT** for Steps 2.1-2.2; plans, plan limits (`plans`, `plan_limits`, `check_plan_limit`, `get_plan_limit`) and immutable `audit_logs` with owner/admin read access are **BUILT** for Step 2.4; payments/billing (Phase 11), other tables (sites, domains) and Edge Functions are **PLANNED** |
+| Build plane   | Pull a customer's site, install, build, store artefacts | Cloudflare Workers, Containers, Queues, R2                                 | **PLANNED**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Serving plane | Serve published sites on subdomains and custom domains  | Cloudflare Workers, R2, KV                                                 | **PLANNED**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Edge/DNS      | Wildcard DNS, custom-domain validation, certificates    | Cloudflare                                                                 | **PLANNED**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| CI            | Typecheck, lint, format, unit tests, build, e2e, RLS    | GitHub Actions                                                             | **BUILT**: `.github/workflows/ci.yml` â€” one sequential `ci` job on push/PR to `main`; local Supabase stack provisioned on the runner                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 
 The dashboard talks to Supabase Auth (`/auth/v1`) and PostgREST (`/rest/v1`) on the local
 Supabase stack when a user signs in, signs up, resets a password or loads their profile. No
@@ -352,7 +352,74 @@ only, no service_role):
   reuses the same refresh → switch → navigate flow so the joined organization is active
   on the dashboard. Sign-in/sign-up return paths for anonymous visitors are unchanged.
 
-**Known gaps (after Step 2.3):** deleting a user cascades memberships but leaves an
+### Step 2.4 — Plans, plan limits and audit logging (BUILT; billing PLANNED for Phase 11)
+
+Migration `20261215130000_add_plans_limits_audit.sql`:
+
+- **`plans` / `plan_limits`:** seeded idempotently with placeholder tiers
+  `free`/`starter`/`pro`/`business` (`sort_order` 1-4, USD prices in cents) and limits
+  `subdomains`, `websites`, `storage_mb`, `deployments_per_month`, `custom_domains`
+  (-1 = unlimited). Values are placeholders, configurable in the tables and never
+  hardcoded in application code. RLS enabled with a public SELECT policy; SELECT granted
+  to `anon` and `authenticated`; no write grants/policies (only `service_role` can
+  modify).
+- **Organization plan columns:** `organizations.plan_id` (text, NOT NULL, default `free`,
+  FK → `plans.id`), `plan_started_at` (default `now()`), `plan_expires_at` (nullable).
+  Existing organizations are backfilled to `free` by the column default. The
+  `organizations_protect_plan` BEFORE INSERT/UPDATE trigger blocks authenticated users
+  from assigning a paid plan on insert or changing `plan_id`/`plan_started_at`/
+  `plan_expires_at` (only `service_role`, trusted SQL or a future billing RPC may change
+  them). `handle_new_organization` / `ensure_personal_organization` are unaffected and new
+  organizations receive `free` from the column default.
+- **`audit_logs`:** immutable table (`id`, `organization_id` cascade, `actor_user_id`
+  set-null on user delete, `action`, `target_type`, `target_id`, `metadata` jsonb,
+  `created_at`; indexes on `(organization_id, created_at desc)` and
+  `(organization_id, action)`). RLS enabled: SELECT policy `is_org_admin(organization_id)`
+  for `authenticated`; SELECT granted to `authenticated` only; no INSERT/UPDATE/DELETE
+  grants or policies (service_role can delete for retention).
+- **Audit recording:** `public.record_audit_log(org, actor, action, target_type, target_id,
+metadata)` security definer (`search_path = ''`, execute revoked from
+  `public`/`anon`/`authenticated`). It wraps the insert in `BEGIN … EXCEPTION WHEN OTHERS
+THEN RAISE WARNING` so a failed audit write never rolls back the main operation.
+  Security-definer AFTER triggers call it for:
+  - `organization.created` — AFTER INSERT organizations (actor = `auth.uid()`; during
+    signup `ensure_personal_organization` sets `app.audit_actor_user_id` to the new user;
+    service_role inserts give actor NULL; metadata `{is_personal, plan_id}`);
+  - `member.invited` — AFTER INSERT invitations (actor = `invited_by`, metadata `{role}`);
+  - `invitation.accepted` — AFTER UPDATE invitations when `accepted_at` goes null → set
+    (actor = `auth.uid()` = accepting user, metadata `{role}`);
+  - `invitation.revoked` — AFTER DELETE invitations (actor = `auth.uid()` if available,
+    metadata `{role}`; skipped when the parent organization is being deleted);
+  - `member.role_changed` — AFTER UPDATE organization_members when role changes (actor =
+    acting user, metadata `{from, to}`);
+  - `member.removed` — AFTER DELETE organization_members (actor = acting user, metadata
+    `{role}`);
+  - `plan.changed` — AFTER UPDATE organizations when `plan_id` changes (actor NULL for
+    system/billing unless `app.audit_actor_user_id` is set, metadata `{from, to}`).
+    Metadata never includes invitation tokens, invitee/other emails, passwords or secrets
+    (verified across all rows by the verification script).
+- **Plan limit contract:** `get_plan_limit(p_org_id, p_limit_key)` returns the integer
+  limit for the organization's current plan (-1 = unlimited); it raises `42501` when an
+  authenticated caller is not a member of the organization (service_role / trusted SQL is
+  allowed), raises when the organization has no plan and raises a clear configuration
+  error for an unknown `limit_key`. `check_plan_limit(p_org_id, p_limit_key,
+p_current_count)` returns `true` when the limit is -1 or `p_current_count < limit`,
+  otherwise `false`; it delegates to `get_plan_limit` for the same security/error rules
+  and rejects NULL counts. Both are security definer (`search_path = ''`); execute is
+  granted to `authenticated` and `service_role`, revoked from `public`/`anon`.
+- **Not enforced yet:** no subdomain/website/deployment/custom-domain tables exist, so no
+  insert path calls `check_plan_limit` yet. Phase 11 (payments/billing) will add plan
+  upgrade/downgrade flows and `change_plan` RPC; no Stripe/bKash/Nagad or payment code
+  exists in this step.
+
+**Verification:** `pnpm verify:tenancy` (107 checks; 41 new plan/limit/audit checks
+including a live audit-failure resilience probe with a temporary CHECK constraint) and
+`pnpm verify:rls` (13 checks).
+
+**Known gaps (after Step 2.4):** plan limits are a foundation only and are not enforced
+on any insert path yet; there is no UI for plans, billing or the audit log; plan changes
+are possible only through trusted SQL/service_role (no `change_plan` RPC yet); audit
+retention/deletion is service_role only; deleting a user cascades memberships but leaves an
 orphaned personal organization (later account-deletion step). Organization deletion has no
 policy (service_role/cascade only). Person-to-person transfer of ownership only happens by
 promoting another member to `owner` from the Team page. Invitation preview reveals the
@@ -413,9 +480,10 @@ checkout â†’ pnpm (12.27.0) â†’ node (.nvmrc, cache: pnpm) â†’ pn
 
 ## 9. Non-goals for this step
 
-No Edge Functions, Workers, billing, uploads, analytics, demo data, or tables beyond
-`public.profiles`, `public.organizations`, `public.organization_members`,
-`public.invitations` and `public.platform_admins`. No plan limits/audit log yet (Step
-2.4) and no sites/domains tables yet. Authentication UI exists for email/password only
-(no OAuth, MFA or magic links). Anything not marked **BUILT** above is documentation of
-intent only.
+No Edge Functions, Workers, payment/billing integration (Phase 11), uploads, analytics,
+demo data, or tables beyond `public.profiles`, `public.organizations`,
+`public.organization_members`, `public.invitations`, `public.platform_admins`,
+`public.plans`, `public.plan_limits` and `public.audit_logs`. No sites/domains tables yet,
+no plan/billing UI and no audit-log viewer; plan limits are not yet enforced on any insert
+path. Authentication UI exists for email/password only (no OAuth, MFA or magic links).
+Anything not marked **BUILT** above is documentation of intent only.
