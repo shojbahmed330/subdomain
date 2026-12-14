@@ -32,7 +32,7 @@ export function createOrganizationValue(
     activeOrganization,
     isLoading: false,
     error: null,
-    switchOrganization: vi.fn(),
+    switchOrganization: vi.fn(() => true),
     refreshOrganizations: vi.fn(() => Promise.resolve(organizations)),
     ...overrides,
   };

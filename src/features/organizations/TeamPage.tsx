@@ -19,9 +19,8 @@ import {
   updateMemberRole,
   type Invitation,
   type InvitationSummary,
-  type OrganizationsResult,
-  type OrganizationMember,
   type OrganizationMemberView,
+  type OrganizationWithRole,
 } from '@/features/organizations/api';
 import { useOrganization } from '@/features/organizations/organization-context';
 import {
@@ -31,11 +30,6 @@ import {
   type OrganizationRole,
 } from '@/features/organizations/schemas';
 
-const NO_ORGANIZATION_RESULT = {
-  ok: false,
-  error: { code: 'not_allowed', message: 'No active organization.' },
-} as const;
-
 function formatDate(isoDate: string): string {
   return new Intl.DateTimeFormat('en-GB', {
     day: 'numeric',
@@ -44,17 +38,59 @@ function formatDate(isoDate: string): string {
   }).format(new Date(isoDate));
 }
 
-function failureResult<T>(result: OrganizationsResult<T>): OrganizationsResult<T> {
-  return result;
+/**
+ * Route entry for /dashboard/team. Handles the no-active-organization states
+ * (loading, load error with retry, zero organizations) and mounts the team
+ * content keyed by organization id so switching organizations resets local
+ * UI state (errors, created invitation link, form values) cleanly.
+ */
+export function TeamPage() {
+  const { activeOrganization, isLoading, error, refreshOrganizations } = useOrganization();
+
+  if (activeOrganization === null) {
+    return (
+      <div className="mx-auto w-full max-w-3xl">
+        <header>
+          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-accent">Team</p>
+          <h1 className="mt-2 text-2xl font-semibold text-ink sm:text-3xl">Team</h1>
+        </header>
+        {isLoading ? (
+          <p role="status" className="mt-6 text-sm text-muted">
+            Loading organization…
+          </p>
+        ) : error !== null ? (
+          <div className="mt-6 space-y-3">
+            <Alert variant="error">{error}</Alert>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                void refreshOrganizations();
+              }}
+            >
+              Try again
+            </Button>
+          </div>
+        ) : (
+          <Alert variant="info" className="mt-6">
+            You don&apos;t belong to any organization yet. Use the organization switcher to create
+            one.
+          </Alert>
+        )}
+      </div>
+    );
+  }
+
+  return <TeamContent key={activeOrganization.id} organization={activeOrganization} />;
 }
 
-export function TeamPage() {
-  const { activeOrganization, isLoading: orgLoading, refreshOrganizations } = useOrganization();
+function TeamContent({ organization }: { readonly organization: OrganizationWithRole }) {
+  const { refreshOrganizations } = useOrganization();
   const { user } = useAuth();
   const queryClient = useQueryClient();
 
-  const orgId = activeOrganization?.id ?? null;
-  const viewerRole = activeOrganization?.role ?? null;
+  const orgId = organization.id;
+  const viewerRole = organization.role;
   const isOwner = viewerRole === 'owner';
   const isAdmin = viewerRole === 'owner' || viewerRole === 'admin';
 
@@ -63,13 +99,10 @@ export function TeamPage() {
   const [createdInvitation, setCreatedInvitation] = useState<Invitation | null>(null);
   const [copied, setCopied] = useState(false);
 
-  const membersQuery = useQuery({
-    ...organizationMembersQueryOptions(orgId ?? 'none'),
-    enabled: orgId !== null,
-  });
+  const membersQuery = useQuery(organizationMembersQueryOptions(orgId));
   const invitationsQuery = useQuery({
-    ...organizationInvitationsQueryOptions(orgId ?? 'none'),
-    enabled: orgId !== null && isAdmin,
+    ...organizationInvitationsQueryOptions(orgId),
+    enabled: isAdmin,
   });
 
   const inviteForm = useForm<InviteMemberValues>({
@@ -86,23 +119,15 @@ export function TeamPage() {
 
   const roleMutation = useMutation({
     mutationFn: (input: { readonly userId: string; readonly role: OrganizationRole }) =>
-      orgId === null
-        ? Promise.resolve(failureResult<OrganizationMember>(NO_ORGANIZATION_RESULT))
-        : updateMemberRole(orgId, input.userId, input.role),
+      updateMemberRole(orgId, input.userId, input.role),
   });
 
   const removeMutation = useMutation({
-    mutationFn: (userId: string) =>
-      orgId === null
-        ? Promise.resolve(failureResult<undefined>(NO_ORGANIZATION_RESULT))
-        : removeMember(orgId, userId),
+    mutationFn: (userId: string) => removeMember(orgId, userId),
   });
 
   const inviteMutation = useMutation({
-    mutationFn: (values: InviteMemberValues) =>
-      orgId === null
-        ? Promise.resolve(failureResult<Invitation>(NO_ORGANIZATION_RESULT))
-        : createInvitation(orgId, values.email, values.role),
+    mutationFn: (values: InviteMemberValues) => createInvitation(orgId, values.email, values.role),
   });
 
   const revokeMutation = useMutation({
@@ -110,7 +135,6 @@ export function TeamPage() {
   });
 
   const handleRoleChange = async (member: OrganizationMemberView, role: string): Promise<void> => {
-    if (orgId === null) return;
     const parsed = updateRoleSchema.safeParse({ role });
     if (!parsed.success) {
       setActionError('Choose a valid role.');
@@ -132,7 +156,6 @@ export function TeamPage() {
   };
 
   const handleRemoveMember = async (member: OrganizationMemberView): Promise<void> => {
-    if (orgId === null) return;
     setActionError(null);
     const result = await removeMutation.mutateAsync(member.userId);
     if (!result.ok) {
@@ -145,7 +168,6 @@ export function TeamPage() {
   };
 
   const handleInvite = async (values: InviteMemberValues): Promise<void> => {
-    if (orgId === null) return;
     setInviteError(null);
     setCopied(false);
     const result = await inviteMutation.mutateAsync(values);
@@ -160,7 +182,6 @@ export function TeamPage() {
   };
 
   const handleRevoke = async (invitation: InvitationSummary): Promise<void> => {
-    if (orgId === null) return;
     setActionError(null);
     const result = await revokeMutation.mutateAsync(invitation.id);
     if (!result.ok) {
@@ -181,34 +202,6 @@ export function TeamPage() {
     }
   };
 
-  if (activeOrganization === null) {
-    return (
-      <div className="mx-auto w-full max-w-3xl">
-        <header>
-          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-accent">Team</p>
-          <h1 className="mt-2 text-2xl font-semibold text-ink sm:text-3xl">Team</h1>
-        </header>
-        {orgLoading ? (
-          <p role="status" className="mt-6 text-sm text-muted">
-            Loading organization…
-          </p>
-        ) : (
-          <div className="mt-6 space-y-3">
-            <Alert variant="error">No organization is available for your account.</Alert>
-            <Button
-              variant="secondary"
-              onClick={() => {
-                void refreshOrganizations();
-              }}
-            >
-              Try again
-            </Button>
-          </div>
-        )}
-      </div>
-    );
-  }
-
   const members = membersQuery.data ?? [];
   const invitations = invitationsQuery.data ?? [];
   const ownerCount = members.filter((member) => member.role === 'owner').length;
@@ -224,10 +217,10 @@ export function TeamPage() {
         <h1 className="mt-2 text-2xl font-semibold text-ink sm:text-3xl">Team</h1>
         <p className="mt-3 flex flex-wrap items-center gap-2 text-sm text-muted">
           <span>Organization:</span>
-          <span className="font-medium text-ink">{activeOrganization.name}</span>
+          <span className="font-medium text-ink">{organization.name}</span>
           <span aria-hidden="true">&middot;</span>
           <span>Your role:</span>
-          <Badge>{activeOrganization.role}</Badge>
+          <Badge>{organization.role}</Badge>
         </p>
       </header>
 

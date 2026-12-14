@@ -288,3 +288,59 @@ describe('TeamPage', () => {
     expect(apiMocks.createInvitation).not.toHaveBeenCalled();
   });
 });
+
+function renderTeamWithoutOrganization(overrides: Partial<OrganizationContextValue>) {
+  const user = makeUser({ id: 'user-1', email: 'owner@example.test' });
+  const auth = createAuthValue({ user, session: makeSession(user) });
+  const organizationValue = createOrganizationValue({
+    organizations: [],
+    activeOrganization: null,
+    ...overrides,
+  });
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+
+  render(
+    <QueryClientProvider client={queryClient}>
+      <AuthContext.Provider value={auth}>
+        <OrganizationContext.Provider value={organizationValue}>
+          <TeamPage />
+        </OrganizationContext.Provider>
+      </AuthContext.Provider>
+    </QueryClientProvider>,
+  );
+
+  return organizationValue;
+}
+
+describe('TeamPage without an active organization', () => {
+  it('shows a loading state while organizations are loading', () => {
+    renderTeamWithoutOrganization({ isLoading: true });
+
+    expect(screen.getByRole('status')).toHaveTextContent('Loading organization…');
+    expect(screen.queryByRole('list', { name: 'Members' })).toBeNull();
+  });
+
+  it('shows the error with a retry action', async () => {
+    const user = userEvent.setup();
+    const refreshOrganizations = vi.fn(() => Promise.resolve([]));
+    renderTeamWithoutOrganization({
+      error: 'Unable to reach the server. Please try again.',
+      refreshOrganizations,
+    });
+
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Unable to reach the server. Please try again.',
+    );
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(refreshOrganizations).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows a clear note instead of a blank page when the user has no organizations', () => {
+    renderTeamWithoutOrganization({});
+
+    expect(screen.getByText(/You don't belong to any organization yet/)).toBeInTheDocument();
+    expect(apiMocks.listMembers).not.toHaveBeenCalled();
+  });
+});

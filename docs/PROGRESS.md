@@ -401,11 +401,81 @@ Known gaps / open questions:
 - Local databases created before the slug fix keep any affected users without a personal
   organization; fresh `supabase db reset` creates them correctly.
 
+## Step 2.3 — Dashboard shell context and permission-aware UI (complete)
+
+**Status: complete locally and in CI; Step 2.4 (plan limits/audit log) remains.** No
+database changes in this step.
+
+Shipped:
+
+- [x] `ActiveOrganizationSummary` rendered under the switcher in the desktop sidebar and
+      the mobile drawer: active organization name + "Your role" badge, neutral loading
+      placeholder, retryable error alert, zero-organization note (no fake org names)
+- [x] Organization-switch error handling: `switchOrganization(orgId)` now returns a boolean;
+      switching to an unknown/unavailable organization records a mapped error and keeps the
+      previous active organization selected; a successful switch clears the error and drops
+      cached organization-scoped TanStack Query data (`['organizations', ...]`)
+- [x] Per-user storage scoping: active organization id persisted under
+      `livocal:active-org-id:<userId>`; the legacy unscoped `livocal:active-org-id` key is
+      removed on load so selections cannot leak between users on a shared device
+- [x] `DashboardOverview` rewritten as an organization-scoped page: active organization
+      name + viewer role, a clearly marked static placeholder ("no workspace data exists
+      yet", "nothing on this page is simulated data"), shortcut link to the Team page
+      ("Manage members"), and disabled "Coming soon" rows for Sites/Domains/Deploys/Billing.
+      Removed the old "Active configuration" block and phase note; no counts or metrics
+- [x] `TeamPage` split into a route wrapper (loading / error + retry / zero-organization
+      states) and a `TeamContent` keyed by organization id so local UI state (errors,
+      created invite link, form) resets when the active organization changes
+- [x] `OrganizationSwitcher`: shows "No organizations yet." when the list is empty; the
+      create-organization form remains available
+- [x] Permission-aware navigation unchanged in intent: Overview and Team are live links for
+      all roles; members see Team read-only; disabled items stay inert; the shell renders no
+      admin-only controls
+- [x] Unit tests: `tests/unit/dashboard/DashboardOverview.test.tsx`,
+      `tests/unit/dashboard/DashboardLayout.test.tsx`, expanded organization provider,
+      switcher and team page tests (per-user storage, legacy key removal, switch failure,
+      cache clearing, loading/error/zero-org states, stateful switcher display update)
+- [x] e2e `tests/e2e/dashboard-context.spec.ts`: personal org name + owner role in shell
+      and overview; create second org via switcher, shell/overview update, reload
+      persistence, switch back; already-member invitation "Open organization" lands on
+      `/dashboard` with the joined org active
+- [x] Invitation page integration verified end-to-end (accept flow from Step 2.2 still
+      covered in `team.spec.ts`; "Open organization" covered in the new spec)
+
+Verification evidence (final runs recorded in the Step 2.3 completion report):
+
+- `pnpm check` — typecheck, lint (`--max-warnings 0`), Prettier, Vitest (20 files, 193
+  tests), build
+- `pnpm test:e2e` — 26 Playwright tests pass (23 existing + 3 new)
+- `pnpm verify:rls` — 13/13 pass; `pnpm verify:tenancy` — 66/66 pass (no database changes)
+
+Design notes / deviations:
+
+- **Per-user persistence key** changed from the Step 2.2 unscoped key to
+  `livocal:active-org-id:<userId>` to satisfy the shared-device security requirement; the
+  old key is deleted when the provider loads.
+- **Switch failure semantics:** switching is synchronous against the in-memory list, so
+  "failure" is an id not present in the loaded organizations; the provider exposes a mapped
+  error and keeps the previous selection instead of throwing.
+- **Overview link label "Manage members"** instead of "Manage team" so the existing e2e
+  locator `getByRole('link', { name: 'Team' })` (substring match) still targets the sidebar
+  Team link uniquely.
+- **Overview simplified:** the previous "Active configuration" and "Phase 1 foundation"
+  sections were removed to satisfy "may display only" org context, placeholder and links to
+  built routes; environment info remains in the sidebar footer.
+
+Known gaps / open questions:
+
+- No optimistic UI for switching (not needed — switching is local state); a stale switcher
+  list with a removed organization shows the mapped error until the user retries refresh.
+- Deleting a user still leaves an orphaned personal organization; organization deletion is
+  service_role/cascade only (unchanged from Step 2.2).
+- Plan limits and audit log are Step 2.4 (not started).
+
 ## Next steps (planned)
 
-- **Step 2.3/2.4 — Dashboard shell polish, plan limits and audit log**: remaining Phase 2
-  items; hosted Supabase project + `db push` under an explicit approval gate; sites/domains
-  tables later.
+- **Step 2.4 — Plan limits and audit log**: remaining Phase 2 items; hosted Supabase project
+  - `db push` under an explicit approval gate; sites/domains tables later.
 - **Later**: build plane (isolated containers, queues, R2), serving plane (Workers, KV,
   custom domains), billing.
 

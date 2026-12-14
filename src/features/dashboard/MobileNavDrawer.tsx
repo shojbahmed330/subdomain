@@ -4,6 +4,7 @@ import { X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { DashboardAccount } from '@/features/dashboard/DashboardAccount';
 import { DashboardNav } from '@/features/dashboard/DashboardNav';
+import { ActiveOrganizationSummary } from '@/features/organizations/ActiveOrganizationSummary';
 import { OrganizationSwitcher } from '@/features/organizations/OrganizationSwitcher';
 
 export interface MobileNavDrawerProps {
@@ -95,6 +96,8 @@ export function MobileNavDrawer({ id, onClose }: MobileNavDrawerProps) {
         </div>
 
         <OrganizationSwitcher />
+
+        <ActiveOrganizationSummary className="rounded-xl border border-line bg-raised/40 p-3" />
 
         <DashboardNav onNavigate={onClose} />
 

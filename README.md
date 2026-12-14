@@ -8,7 +8,7 @@ Multi-tenant SaaS for publishing customer websites on their own subdomains
 > root domain and the dashboard origin both come from validated environment
 > configuration, so renaming the product or moving domains is a config change only.
 
-## Status: Phase 2, Step 2.2
+## Status: Phase 2, Step 2.3
 
 Phase 1 (Steps 1.1-1.4) is complete. Phase 2 is in progress:
 
@@ -22,7 +22,12 @@ Phase 1 (Steps 1.1-1.4) is complete. Phase 2 is in progress:
   (`/dashboard/team`), invitations with a working accept flow
   (`/invitations/:token` + `accept_invitation` RPC), typed API layer with TanStack Query.
   **Built and verified against the local Supabase stack.**
-- **Not built yet:** sites, domains, deploys, billing, plan limits/audit log (Steps 2.3-2.4)
+- **Dashboard shell (2.3):** the active organization name and the viewer's role are shown in
+  the sidebar and the mobile drawer, the overview page is organization-scoped (real org
+  context + clearly marked placeholder + links to built routes only, no fake counts), and
+  permission-aware states cover loading, load errors with retry, empty organization lists
+  and failed switches. **Built and verified against the local Supabase stack.**
+- **Not built yet:** sites, domains, deploys, billing, plan limits/audit log (Step 2.4)
   and hosted Supabase deployment. **No demo data, charts, counters or success messages** —
   nothing is faked.
 - A full local Supabase stack (Docker) is required for database work **and for
@@ -293,14 +298,32 @@ main.tsx → App → ErrorBoundary → AppConfigProvider → AppProviders
   mounted inside `AuthProvider` for the whole app. It fetches `listMyOrganizations()` only
   when a user is signed in, exposes `organizations`, `activeOrganization`, `isLoading`,
   `error`, `switchOrganization(orgId)` and `refreshOrganizations()`. Only the active
-  organization **id** is stored in `localStorage` under `livocal:active-org-id`; if the
-  stored id no longer exists the provider falls back to the personal organization, then
-  to the first organization.
+  organization **id** is stored in `localStorage`, under a **per-user key**
+  (`livocal:active-org-id:<userId>`) so a shared device never leaks a selection between
+  users; the old unscoped `livocal:active-org-id` key is removed on load. If the stored id
+  no longer exists the provider falls back to the personal organization, then to the first
+  organization. `switchOrganization` returns `false` and keeps the previous active
+  organization when the id is not in the user's list (mapped error, retryable via refresh);
+  a successful switch also clears cached organization-scoped TanStack Query data.
 - **Switcher** (`OrganizationSwitcher`): shows the active organization + role, lists all
-  memberships with role badges, switches on click, and has an inline "Create
-  organization" form (it creates the org via the API, refreshes memberships and switches
-  to it). It sits in the desktop sidebar and the mobile drawer.
-- **Team page** (`/dashboard/team`): organization name, the viewer's role, members with
+  memberships with role badges (or "No organizations yet." when empty), switches on click,
+  and has an inline "Create organization" form (it creates the org via the API, refreshes
+  memberships and switches to it). It sits in the desktop sidebar and the mobile drawer.
+- **Shell context:** the desktop sidebar and the mobile drawer both show the
+  `OrganizationSwitcher` followed by an `ActiveOrganizationSummary` (active organization
+  name + "Your role" badge), with a neutral loading placeholder, a retryable error alert,
+  or a zero-organization note. Switching an organization immediately updates the switcher,
+  the summary, the overview and any organization-scoped screen.
+- **Dashboard overview (`/dashboard`):** shows only real data — the active organization
+  name and the viewer's role — plus a clearly marked static placeholder ("Your websites,
+  subdomains, and deployments will appear here"), a shortcut to the Team page
+  ("Manage members") and disabled "Coming soon" rows for Sites/Domains/Deploys/Billing. No
+  counts, charts or simulated metrics are rendered.
+- **Permission-aware navigation:** `navigation.ts` keeps Overview and Team as live links;
+  Team is visible to members too (the team page itself is read-only for them). Disabled
+  items stay inert text labelled "Coming soon", and the shell renders no admin-only actions
+  (invite/role/remove controls live only on the Team page, gated by the viewer's role).
+- **Team page (`/dashboard/team`):** organization name, the viewer's role, members with
   role badges, and RBAC-aware controls:
   - owners: role select with `member`/`admin`/`owner`, remove, invite, revoke; the last
     owner's controls are disabled;

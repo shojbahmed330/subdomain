@@ -20,7 +20,7 @@ Two hard constraints shape every plane below:
 
 | Plane         | Responsibility                                          | Technology                                                                 | Status                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | ------------- | ------------------------------------------------------- | -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Dashboard SPA | Operator UI: overview, sites, domains, deploys, billing | React, Vite, TypeScript, Tailwind, React Router, TanStack Query, RHF + Zod | **BUILT**: shell, routing, tokens, env validation, error handling, auth pages, AuthProvider and ProtectedRoute, organization switcher, team management page, invitation acceptance page. Screens for sites/domains/deploys/billing are **PLANNED**                                                                                                                                                                                                                                                    |
+| Dashboard SPA | Operator UI: overview, sites, domains, deploys, billing | React, Vite, TypeScript, Tailwind, React Router, TanStack Query, RHF + Zod | **BUILT**: shell, routing, tokens, env validation, error handling, auth pages, AuthProvider and ProtectedRoute, organization switcher, active-organization context in the shell, permission-aware navigation, organization-scoped overview, team management page, invitation acceptance page. Screens for sites/domains/deploys/billing are **PLANNED**                                                                                                                                               |
 | Control plane | Tenancy, auth, metadata, jobs, RLS, consent/audit       | Supabase (Postgres, Auth, RLS, Storage, Edge Functions)                    | **BUILT**: `profiles` table + auth flows (email sign-up/sign-in/sign-out/password reset), tenancy schema (`organizations`, `organization_members`, `invitations`, `platform_admins`) with RLS, DB-enforced RBAC and personal-org trigger, generated types, typed browser client. Tenancy **UI** (org switcher, team management, invitations) is **BUILT** for Steps 2.1-2.2; plan limits and audit log are **PLANNED** for Step 2.4; other tables (sites, domains) and Edge Functions are **PLANNED** |
 | Build plane   | Pull a customer's site, install, build, store artefacts | Cloudflare Workers, Containers, Queues, R2                                 | **PLANNED**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | Serving plane | Serve published sites on subdomains and custom domains  | Cloudflare Workers, R2, KV                                                 | **PLANNED**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
@@ -314,7 +314,45 @@ only, no service_role):
 - **RBAC UI rule:** controls are hidden/limited to avoid impossible actions, but the
   database triggers from Step 2.1 remain the enforcement; UI never assumes bypass.
 
-**Known gaps (after Step 2.2):** deleting a user cascades memberships but leaves an
+### Step 2.3 — Dashboard shell context and permission-aware navigation (BUILT)
+
+- **Shell context:** `ActiveOrganizationSummary` (active organization name + "Your role"
+  badge) is rendered under the `OrganizationSwitcher` in both the desktop sidebar and the
+  mobile drawer. It shows a neutral "Loading organization…" placeholder while loading, a
+  retryable error alert when `OrganizationProvider` fails, and a zero-organization note
+  with a pointer to the switcher's create form — never a fabricated organization.
+- **Overview page:** `/dashboard` renders only real data that exists today — the active
+  organization name and viewer role — plus a clearly marked static placeholder ("Your
+  websites, subdomains, and deployments will appear here"), a shortcut link to the built
+  Team page ("Manage members") and disabled "Coming soon" rows for Sites/Domains/Deploys/
+  Billing. No counts, charts or simulated metrics exist anywhere on the page. The earlier
+  "Active configuration" block was removed so the overview stays strictly
+  organization-scoped.
+- **Permission-aware navigation:** Overview and Team remain live links for every role;
+  members see Team too and the Team page renders read-only for them. Disabled items stay
+  inert text labelled "Coming soon". The shell itself renders no admin-only actions
+  (invite/role/remove controls only exist on the Team page, gated by the viewer's role).
+- **Context propagation and cache safety:** every component reads the active organization
+  through `useOrganization()` — nothing re-fetches the organization list outside
+  `OrganizationProvider`. Active selection is persisted per user
+  (`livocal:active-org-id:<userId>`); the legacy unscoped key is deleted on load. A
+  successful `switchOrganization` clears TanStack Query caches whose keys start with
+  `['organizations']` (member/invitation queries are keyed by organization id) so data from
+  the previous organization is never shown as current, and the Team page mounts its
+  content keyed by organization id so local state (created invite link, errors, form
+  values) resets on switch.
+- **Switch failure and empty states:** `switchOrganization(orgId)` returns `false`, keeps
+  the previous active organization selected and records a mapped error when the id is not
+  among the user's organizations; `refreshOrganizations()` clears or surfaces the error.
+  Routes that need an organization (`/dashboard/team`) show a loading status, an error
+  alert with retry, or a zero-organization note instead of a blank page.
+- **Invitation integration:** after accepting an invitation the page refreshes
+  organizations, switches to the joined organization and navigates to `/dashboard`; an
+  already-member visitor gets "You are already a member" with "Open organization", which
+  reuses the same refresh → switch → navigate flow so the joined organization is active
+  on the dashboard. Sign-in/sign-up return paths for anonymous visitors are unchanged.
+
+**Known gaps (after Step 2.3):** deleting a user cascades memberships but leaves an
 orphaned personal organization (later account-deletion step). Organization deletion has no
 policy (service_role/cascade only). Person-to-person transfer of ownership only happens by
 promoting another member to `owner` from the Team page. Invitation preview reveals the

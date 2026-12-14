@@ -8,6 +8,7 @@ import { APP_NAME } from '@/config/app';
 import { DashboardAccount } from '@/features/dashboard/DashboardAccount';
 import { DashboardNav } from '@/features/dashboard/DashboardNav';
 import { MobileNavDrawer } from '@/features/dashboard/MobileNavDrawer';
+import { ActiveOrganizationSummary } from '@/features/organizations/ActiveOrganizationSummary';
 import { OrganizationSwitcher } from '@/features/organizations/OrganizationSwitcher';
 import { ROUTES } from '@/routes/paths';
 
@@ -48,6 +49,8 @@ export function DashboardLayout() {
         </Link>
 
         <OrganizationSwitcher />
+
+        <ActiveOrganizationSummary className="rounded-xl border border-line bg-raised/40 p-3" />
 
         <DashboardNav />
 

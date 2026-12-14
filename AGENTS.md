@@ -89,6 +89,13 @@ Every completion report must include:
 - The OrganizationSwitcher/TeamPage RBAC rules are cosmetic; RLS and the Step 2.1
   triggers/RPCs are the enforcement. Do not add client-side checks that assume they can
   bypass database rules.
+- No fake data in the dashboard: the shell and overview show only real API/config data
+  (active organization name/role, environment) and clearly marked static placeholders;
+  never add invented counts, metrics or success states. Components read the active
+  organization from `OrganizationProvider`/`useOrganization()` — do not re-fetch the
+  organization list elsewhere, and keep organization-scoped TanStack Query keys prefixed
+  with `['organizations', orgId, ...]` so switching clears stale data. Active organization
+  selection is persisted per user (`livocal:active-org-id:<userId>`), never unscoped.
 - Database changes require a new migration + `pnpm supabase:types`; never edit an existing
   migration. Run `pnpm verify:rls` and `pnpm verify:tenancy` against the local stack before
   committing schema or policy changes.

@@ -126,6 +126,9 @@ export function OrganizationSwitcher() {
           className="glass-panel absolute left-0 right-0 z-40 mt-2 rounded-xl border p-1 shadow-lg"
         >
           <ul aria-label="Your organizations" className="flex flex-col">
+            {organizations.length === 0 ? (
+              <li className="px-2 py-2 text-sm text-muted">No organizations yet.</li>
+            ) : null}
             {organizations.map((org) => {
               const isActive = org.id === activeOrganization?.id;
               return (

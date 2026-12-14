@@ -1,5 +1,6 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { OrganizationContext } from '@/features/organizations/organization-context';
@@ -83,6 +84,56 @@ describe('OrganizationSwitcher', () => {
 
     expect(screen.queryByRole('list', { name: 'Your organizations' })).toBeNull();
     expect(trigger).toHaveFocus();
+  });
+
+  it('updates the displayed organization name and role when the provider switches', async () => {
+    const user = userEvent.setup();
+    const organizations = [PERSONAL, TEAM];
+
+    function StatefulSwitcher() {
+      const [active, setActive] = useState(PERSONAL);
+      return (
+        <OrganizationContext.Provider
+          value={createOrganizationValue({
+            organizations,
+            activeOrganization: active,
+            switchOrganization: (orgId: string) => {
+              const found = organizations.find((org) => org.id === orgId);
+              if (found === undefined) return false;
+              setActive(found);
+              return true;
+            },
+          })}
+        >
+          <OrganizationSwitcher />
+        </OrganizationContext.Provider>
+      );
+    }
+
+    render(<StatefulSwitcher />);
+    const trigger = screen.getByRole('button', { name: 'Switch organization' });
+    expect(trigger).toHaveTextContent('Ada Personal');
+    expect(trigger).toHaveTextContent('owner');
+
+    await user.click(trigger);
+    await user.click(screen.getByRole('button', { name: /Acme Team/ }));
+
+    expect(trigger).toHaveTextContent('Acme Team');
+    expect(trigger).toHaveTextContent('admin');
+    expect(screen.queryByRole('list', { name: 'Your organizations' })).toBeNull();
+  });
+
+  it('shows a neutral empty-state message when the user has no organizations yet', async () => {
+    const user = userEvent.setup();
+    renderSwitcher({ organizations: [], activeOrganization: null });
+
+    const trigger = screen.getByRole('button', { name: 'Switch organization' });
+    expect(trigger).toHaveTextContent('No organization');
+    await user.click(trigger);
+
+    const list = screen.getByRole('list', { name: 'Your organizations' });
+    expect(within(list).getByText('No organizations yet.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Create organization' })).toBeInTheDocument();
   });
 
   it('creates an organization from the inline form and switches to it', async () => {
