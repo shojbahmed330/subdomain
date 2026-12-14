@@ -211,6 +211,19 @@ Local verification of the exact CI sequence:
 | `pnpm verify:rls`                | exit 0, 13/13 checks passed                        |
 | `supabase stop --no-backup`      | exit 0                                             |
 
+GitHub Actions evidence (run 1, commit `2bddc9e`, workflow file addition):
+
+- Run: [49364110778](https://github.com/shojbahmed330/subdomain/actions/runs/49364110778)
+  — `CI`, event `push`, conclusion **success**, 2m1s
+- Job `ci`: **success** (checkout → pnpm/node → frozen install → `pnpm check` → Supabase CLI
+  3.6.0 → stack start + health poll → `db reset --no-seed` → Chromium install →
+  `pnpm test:e2e` (19 passed) → `pnpm verify:rls` → artifact upload skipped on success →
+  `supabase stop --no-backup`)
+- Non-blocking annotation: the pinned actions (`actions/checkout@v4`,
+  `actions/setup-node@v4`, `pnpm/action-setup@v4`, `supabase/setup-cli@v1`) still target the
+  Node 20 runtime, which GitHub now forces onto Node 24. The run is green; moving to the
+  next action majors can be done when they are available for all four.
+
 ## Next steps (planned)
 
 - **Phase 2 — tenancy**: organizations, memberships, roles, tenant-scoped RLS, sites and
