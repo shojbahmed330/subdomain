@@ -1,0 +1,65 @@
+# AGENTS.md — Subdomain
+
+Operating rules for any agent (human or AI) working in this repository.
+
+## Project
+
+**Subdomain** is a multi-tenant SaaS for publishing customer websites on subdomains
+(planned customer-site root domain: `livocal.app`). The dashboard lives at
+`https://github.com/shojbahmed330/subdomain` (public) and is deployed later.
+
+Current stack: React, Vite, TypeScript, Tailwind CSS, React Router, TanStack Query,
+React Hook Form, Zod, pnpm, Vitest, Playwright. Supabase and Cloudflare are **planned**
+and must not be added without an approved step.
+
+Phase 1 status is tracked in [docs/PROGRESS.md](docs/PROGRESS.md); the plan for
+control/build/serving planes is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Required workflow
+
+1. Work on `main` in `H:\Subdomain` (or a dedicated worktree); never in another product's
+   repository.
+2. Every step ends with, in this order:
+   1. `pnpm check`
+   2. `pnpm test:e2e`
+   3. `git commit`
+   4. `git push origin main`
+3. One step at a time. Do not start the next step on your own; report and wait.
+
+## Hard rules
+
+- **Never force push** (`--force`, `--force-with-lease`). No history rewrites on `main`.
+- **Never commit secrets or `.env` files.** Only `.env.example` is tracked, containing
+  placeholder values. Every `VITE_*` value is public: it is compiled into the browser
+  bundle, so never put a token, key, service-role key or password in one.
+- **If `pnpm check` or `pnpm test:e2e` fails, do not push to `main`.** Fix it, or report
+  the failure with the raw output and stop.
+- **Never ask a human to paste a token in chat**, and never write credentials into a file,
+  a commit, or a remote URL. If authentication fails, stop and report the exact error.
+- Run the verification commands yourself and quote real output. Never claim a command
+  passed without having run it in the current step.
+
+## Completion report
+
+Every completion report must include:
+
+- the **pushed commit SHA** and confirmation that `git ls-remote origin refs/heads/main`
+  matches `git rev-parse HEAD`;
+- raw output of the verification commands with exit codes;
+- each acceptance criterion marked PASS / FAIL / NOT RUN with evidence;
+- any deviation, known issue or open question.
+
+## Repository conventions
+
+- pnpm only; Node and pnpm versions come from `.nvmrc` and `package.json` (`engines`,
+  `packageManager`). Do not change them without approval.
+- TypeScript is strict; `@/` maps to `src/`. `src/config/env.ts` is the only module allowed
+  to read `import.meta.env` (enforced by ESLint).
+- Folders: `src/app` (composition), `src/features/<feature>` (screens),
+  `src/components/ui` (primitives), `src/config`, `src/lib`, `src/routes`,
+  `tests/unit`, `tests/e2e`.
+- No fake data, charts, counts or success messages. Unbuilt navigation stays disabled and
+  labelled "Coming soon".
+- No `eslint-disable`, `@ts-ignore` or skipped tests without a written justification.
+- The dashboard is not authenticated until Step 1.3; this build must not be deployed
+  publicly as a working product.

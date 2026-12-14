@@ -48,7 +48,11 @@ describe('environment schema', () => {
   });
 
   it('ignores unrelated variables and never copies them into config', () => {
-    const result = readEnv({ ...validEnv, VITE_SECRET_TOKEN: 'should-not-appear', OTHER: 'nope' });
+    const result = readEnv({
+      ...validEnv,
+      VITE_UNRELATED_SETTING: 'ignored-value',
+      OTHER: 'nope',
+    });
 
     expect(result.ok).toBe(true);
     if (!result.ok) return;
