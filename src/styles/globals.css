@@ -1,0 +1,127 @@
+@import 'tailwindcss';
+
+/*
+ * Design tokens. Dark is the default and only shipped theme; the light block is
+ * complete so a theme switch can be added without touching component styles
+ * (set data-theme="light" on <html>).
+ */
+:root {
+  color-scheme: dark;
+
+  --app-canvas: #05080f;
+  --app-surface: #0b111d;
+  --app-raised: #121a2a;
+  --app-line: #223047;
+  --app-ink: #e8eefb;
+  --app-muted: #9aa9c2;
+  --app-accent: #93aaff;
+  --app-accent-strong: #6d8bff;
+  --app-danger: #f87171;
+  --app-focus: #b9c6ff;
+  --app-glass: color-mix(in oklab, var(--app-surface) 74%, transparent);
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+
+  --app-canvas: #f4f7fd;
+  --app-surface: #ffffff;
+  --app-raised: #eef2fa;
+  --app-line: #d5dded;
+  --app-ink: #0a1120;
+  --app-muted: #4c5b76;
+  --app-accent: #2f49c9;
+  --app-accent-strong: #2439a8;
+  --app-danger: #b91c1c;
+  --app-focus: #2439a8;
+  --app-glass: color-mix(in oklab, var(--app-surface) 86%, transparent);
+}
+
+@theme {
+  --font-sans:
+    'Segoe UI', ui-sans-serif, system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: ui-monospace, 'Cascadia Code', 'SFMono-Regular', Menlo, Consolas, monospace;
+}
+
+@theme inline {
+  --color-canvas: var(--app-canvas);
+  --color-surface: var(--app-surface);
+  --color-raised: var(--app-raised);
+  --color-line: var(--app-line);
+  --color-ink: var(--app-ink);
+  --color-muted: var(--app-muted);
+  --color-accent: var(--app-accent);
+  --color-accent-strong: var(--app-accent-strong);
+  --color-danger: var(--app-danger);
+  --color-focus: var(--app-focus);
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    min-height: 100dvh;
+    margin: 0;
+    background-color: var(--app-canvas);
+    background-image: radial-gradient(
+      ellipse 80rem 40rem at 50% -12rem,
+      color-mix(in oklab, var(--app-accent-strong) 16%, transparent),
+      transparent
+    );
+    background-repeat: no-repeat;
+    color: var(--app-ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--app-focus);
+    outline-offset: 3px;
+    border-radius: 0.25rem;
+  }
+
+  ::selection {
+    background-color: var(--app-accent-strong);
+    color: var(--app-canvas);
+  }
+}
+
+@layer components {
+  .glass-panel {
+    background-color: var(--app-glass);
+    border-color: var(--app-line);
+    backdrop-filter: blur(16px) saturate(125%);
+  }
+
+  .skip-link {
+    position: absolute;
+    top: 0.75rem;
+    left: 0.75rem;
+    z-index: 100;
+    transform: translateY(-200%);
+    border-radius: 0.5rem;
+    background-color: var(--app-accent);
+    color: var(--app-canvas);
+    padding: 0.5rem 0.875rem;
+    font-size: 0.875rem;
+    font-weight: 600;
+    text-decoration: none;
+  }
+
+  .skip-link:focus-visible {
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
