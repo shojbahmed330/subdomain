@@ -569,15 +569,104 @@ Known gaps / open questions:
 - Audit entries are immutable for clients; retention/deletion is service_role only.
 - Local Supabase stack stopped after verification; run `pnpm supabase:start` for tests.
 
+## Step 3.1 — Cloudflare server-side foundation (complete)
+
+**Status: complete locally and in CI. No actual Cloudflare resources were created (no
+DNS records, Workers, routes, R2 buckets or KV namespaces) and no real Cloudflare API
+request is made in tests or CI.** No database, frontend or dependency changes.
+
+Shipped:
+
+- [x] `.env.example`: commented server-side placeholders (clearly marked "SERVER-SIDE
+      ONLY — never prefix with VITE_") for `CLOUDFLARE_API_TOKEN`,
+      `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_ZONE_ID`, `CLOUDFLARE_SITES_ROOT_DOMAIN`
+- [x] `supabase/functions/_shared/env.ts`: Zod validation of the four Cloudflare
+      variables from `process.env` (never `import.meta.env`), frozen
+      `CloudflareServerConfig` returned by `loadServerEnv()` / `readServerEnv()`,
+      `ServerEnvValidationError` naming variables/rules without values. Rules: token
+      non-empty/no whitespace/no `Bearer ` prefix; account/zone ids non-empty/no
+      whitespace (32-char hex recommended); sites root domain bare lowercase hostname
+- [x] `supabase/functions/_shared/cloudflare/client.ts`: framework-agnostic
+      `CloudflareClient` + `createCloudflareClient(config)` with `verifyToken`, `getZone`,
+      `listDnsRecords`, `createDnsRecord`, `updateDnsRecord`, `deleteDnsRecord`; base URL
+      `https://api.cloudflare.com/client/v4`; Bearer + JSON headers; Cloudflare envelope
+      parsing; typed `CloudflareApiError` (status, error codes, sanitized messages) and
+      `CloudflareRequestError` (`kind: 'timeout' | 'network'`); AbortController timeout
+      default 10 s; token never logged and redacted from error text if echoed
+- [x] `wrangler.toml` at repository root (documented choice: no Worker source exists yet;
+      Step 3.2 may keep it or split under `workers/`) with only
+      `name = "subdomain-workers"` and `compatibility_date = "2026-12-01"`; no
+      `account_id`, `zone_id`, routes or bindings; `.wrangler/` added to `.gitignore`;
+      wrangler devDependency and `cf:verify` script deliberately not added
+- [x] Import boundary: ESLint `no-restricted-imports` in the `src/**` block blocks imports
+      from `supabase/functions/**`; verified with a temporary probe file; plus
+      `tests/unit/cloudflare/import-boundary.test.ts` filesystem scan of `src/`
+- [x] Unit tests `tests/unit/cloudflare/` (3 files, 27 tests): server env validation
+      (valid, frozen config, process.env default, missing/whitespace/Bearer tokens,
+      malformed domains, missing/whitespace ids, no value echo), Cloudflare client with
+      mocked `fetch` (verifyToken/getZone/listDnsRecords/create/update/delete request
+      shape and headers, error envelope codes/messages, token redaction and absence from
+      message/stack, timeout abort, network error, unreadable response), and import
+      boundary scan
+- [x] `tsconfig.json` includes `supabase/functions`; ESLint gives Node globals to
+      `supabase/functions/**/*.ts` (server-side `process.env` allowed there, still blocked
+      in `src/`)
+- [x] Docs: README (server-side vars, `supabase secrets set`, wrangler location, manual
+      verification, no real resources yet), ARCHITECTURE "9. Cloudflare Base (Phase 3)"
+      (wildcard DNS plan, Worker route plan, no-DNS-call-per-subdomain rule, one-level SSL
+      limitation, server-side credential rule), AGENTS rules, `.env.example`
+
+Verification evidence (final runs recorded in the Step 3.1 completion report):
+
+- `pnpm check` — typecheck, lint (`--max-warnings 0`), Prettier, Vitest (23 files, 220
+  tests: 193 existing + 27 new), build
+- `pnpm test:e2e` — 26 Playwright tests pass (unchanged, no UI changes)
+- `pnpm verify:rls` — 13/13 pass; `pnpm verify:tenancy` — 107/107 pass (no DB changes)
+- CI green on pushed commit
+
+Design notes / deviations:
+
+- **`wrangler.toml` at repository root** (over a `workers/` directory) because this step
+  adds no Worker source; it only pins the worker name and compatibility date.
+- **Account/zone ids are validated as non-empty, whitespace-free strings** (the brief
+  allowed "32-char hex or non-empty string"); 32-char hex is the Cloudflare convention and
+  is documented, but not enforced strictly.
+- **A token beginning with `Bearer ` is rejected by the whitespace rule first** (space
+  between Bearer and token) and additionally by an explicit `Bearer ` prefix check; both
+  messages name only the variable/rule and never echo the token.
+- **Server env module exports both `readServerEnv(source)` (result union) and
+  `loadServerEnv(source = process.env)` (throws `ServerEnvValidationError` returning the
+  frozen config)** so callers/Edge Functions can choose fail-fast or non-throwing parsing
+  and tests can pass explicit env records.
+- **The client redacts the API token from any Cloudflare error message** before including
+  it in `CloudflareApiError`, so even a server echoing the token cannot leak it.
+- **Import boundary implemented twice:** ESLint `no-restricted-imports` (primary,
+  documented) plus a filesystem-scan unit test as an explicit CI guard.
+- **No `wrangler` devDependency, no `cf:verify` script, no Edge Function endpoints** —
+  deferred to Steps 3.2/3.3 per the brief.
+
+Known gaps / open questions:
+
+- Cloudflare API client is scaffolded and unit-tested only; nothing calls the real API
+  yet, and there is no Edge Function endpoint or Worker source.
+- No DNS records (`*` AAAA `100::` proxied, `app`, `api`, `www`), Worker routes, R2
+  buckets, KV namespaces or certificates exist — Steps 3.2–3.3 and 4.3.
+- Wrangler CLI/devDependency is not installed yet (Step 3.2 when the first Worker is
+  created).
+- Cloudflare credentials are only documented (`.env.example` placeholders); no real secret
+  values are configured anywhere in the repo or local `.env` files.
+
 ## Next steps (planned)
 
+- **Step 3.2 / 3.3 — Cloudflare DNS and Router Worker**: add Wrangler dependency, Worker
+  source and routes `*.livocal.app/*`, wildcard DNS plan execution (`*` AAAA `100::`
+  proxied + `app`/`api`/`www`), behind explicit approval for real Cloudflare resources.
+- **Step 4.3 / later**: KV/R2 bindings and subdomain provisioning without DNS API calls;
+  sites/subdomains/deployments tables that call `check_plan_limit` before inserts.
 - **Hosted Supabase project + `db push`** for the four local migrations (explicit approval
   gate), production auth redirect URLs/email templates, and enabling branch protection.
-- **Phase 3 / later**: sites, subdomains and deployments tables that call
-  `check_plan_limit` before inserts; the tenancy UI and dashboard already read the
-  organization context. **Phase 11**: plans/billing (payment provider not chosen).
-- **Later**: build plane (isolated containers, queues, R2), serving plane (Workers, KV,
-  custom domains).
+- **Phase 11**: plans/billing (payment provider not chosen), plan upgrade UI; audit-log
+  viewer later.
 
 Planned planes (control, build, serving) and their open questions are tracked in
 [docs/ARCHITECTURE.md](ARCHITECTURE.md).

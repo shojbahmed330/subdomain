@@ -8,7 +8,7 @@ Multi-tenant SaaS for publishing customer websites on their own subdomains
 > root domain and the dashboard origin both come from validated environment
 > configuration, so renaming the product or moving domains is a config change only.
 
-## Status: Phase 2, Step 2.4
+## Status: Phase 3, Step 3.1
 
 Phase 1 (Steps 1.1-1.4) is complete. Phase 2 is in progress:
 
@@ -35,9 +35,15 @@ Phase 1 (Steps 1.1-1.4) is complete. Phase 2 is in progress:
   functions ready for future site/subdomain tables. **Built and verified; no UI and no
   limit enforcement wiring yet** (limits are not yet called before inserts because the
   subdomain/website tables do not exist).
-- **Not built yet:** sites, domains, deploys, billing/payments (Phase 11) and hosted
-  Supabase deployment. **No demo data, charts, counters or success messages** — nothing is
-  faked.
+- **Cloudflare base (3.1):** server-side environment validation
+  (`supabase/functions/_shared/env.ts`), a framework-agnostic Cloudflare API client
+  (`supabase/functions/_shared/cloudflare/client.ts`) with mocked tests, a root
+  `wrangler.toml` scaffold and an ESLint import boundary keeping server-side code out of
+  `src/`. **No real Cloudflare resources, DNS records, Workers or API calls exist yet** —
+  those arrive in Steps 3.2–3.3 and 4.3.
+- **Not built yet:** sites, domains, deploys, billing/payments (Phase 11), DNS records,
+  Cloudflare Workers/R2/KV and hosted Supabase deployment. **No demo data, charts, counters
+  or success messages** — nothing is faked.
 - A full local Supabase stack (Docker) is required for database work **and for
   `pnpm test:e2e`**; see [Supabase local development](#supabase-local-development).
 
@@ -384,6 +390,55 @@ main.tsx → App → ErrorBoundary → AppConfigProvider → AppProviders
   row through the public API. `pnpm verify:tenancy` covers the `accept_invitation` RPC
   (wrong email, invalid token, expired, already accepted, valid accept + membership row).
 
+## Cloudflare (server-side foundation)
+
+Step 3.1 adds the server-side foundation only. **No Cloudflare resources (DNS records,
+Workers, routes, R2 buckets, KV namespaces) are created in this step and no real Cloudflare
+API request is made in tests or CI.**
+
+**Server-side credentials** — these are read by Edge Functions / Workers through
+`process.env`, validated with Zod in `supabase/functions/_shared/env.ts`, and must **never**
+use a `VITE_` prefix or be imported into `src/` (ESLint `no-restricted-imports` plus a unit
+test enforce the boundary):
+
+| Variable                       | Rule                                                                      |
+| ------------------------------ | ------------------------------------------------------------------------- |
+| `CLOUDFLARE_API_TOKEN`         | scoped API token; non-empty, no whitespace, must not start with `Bearer ` |
+| `CLOUDFLARE_ACCOUNT_ID`        | non-empty id, no whitespace (Cloudflare ids are normally 32-char hex)     |
+| `CLOUDFLARE_ZONE_ID`           | non-empty zone id, no whitespace                                          |
+| `CLOUDFLARE_SITES_ROOT_DOMAIN` | bare hostname (server-side copy of `VITE_SITES_ROOT_DOMAIN`)              |
+
+Set them for **deployed** Edge Functions with
+`supabase secrets set CLOUDFLARE_API_TOKEN=... CLOUDFLARE_ACCOUNT_ID=... CLOUDFLARE_ZONE_ID=... CLOUDFLARE_SITES_ROOT_DOMAIN=...`,
+and for **local** development in a git-ignored env file. `.env.example` contains commented
+placeholders marked "SERVER-SIDE ONLY"; never commit real values. Validation errors name
+the failing variable and rule, never the value.
+
+**Cloudflare API client** — `supabase/functions/_shared/cloudflare/client.ts`
+(framework-agnostic, no Supabase imports, reusable from Workers later) takes the validated
+config and exposes `verifyToken`, `getZone`, `listDnsRecords`, `createDnsRecord`,
+`updateDnsRecord`, `deleteDnsRecord`. It calls `https://api.cloudflare.com/client/v4`,
+sends `Authorization: Bearer <token>` and JSON, parses Cloudflare's
+`{ success, errors, messages, result }` envelope, throws typed `CloudflareApiError`
+(status + error codes/messages) or `CloudflareRequestError` (timeout/network), aborts
+requests after 10 seconds by default, and never logs or includes the token in errors
+(error text is redacted if Cloudflare ever echoes it). Unit tests mock `fetch`; no real
+network calls are made.
+
+**Wrangler scaffold** — `wrangler.toml` at the repository root (chosen because there is no
+Worker source yet; Step 3.2 adds workers and can keep this account-level config or split it
+under `workers/`). It pins only `name = "subdomain-workers"` and
+`compatibility_date = "2026-12-01"`; no `account_id`, `zone_id`, routes, bindings or
+secrets are committed. Wrangler itself is added as a devDependency in Step 3.2 when the
+first Worker is created; no `cf:verify` script is added because it would need real
+credentials. To verify manually later, call `verifyToken` with real credentials outside CI
+or use `wrangler whoami`.
+
+The wildcard DNS plan (`*` AAAA `100::` proxied + `app`/`api`/`www` records, Worker route
+`*.livocal.app/*` → Router Worker, one-level subdomain SSL limitation) is documented in
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#9-cloudflare-base-phase-3). Actual DNS/Worker
+setup happens in Steps 3.2–3.3.
+
 ## Design system
 
 - Dark-first theme built from CSS custom properties in `src/styles/globals.css`
@@ -454,6 +509,10 @@ merging" and select the `ci` check.
 
 - `.env*` is git-ignored except `.env.example`; no secrets are committed.
 - Only `VITE_`-prefixed values reach the client, and all of them are validated.
+- Cloudflare credentials (`CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`,
+  `CLOUDFLARE_ZONE_ID`, `CLOUDFLARE_SITES_ROOT_DOMAIN`) are server-side only. They live in
+  `process.env` for Edge Functions/Workers, never in `VITE_` variables or `src/`, and are
+  never committed (`.env.example` has commented placeholders only).
 - The browser client only ever uses the **public anon/publishable key**. `service_role`
   (legacy JWT role) and `sb_secret_` keys are rejected by the env schema before startup.
 - Tenant isolation is enforced by **Postgres RLS**, verified by `pnpm verify:rls` and

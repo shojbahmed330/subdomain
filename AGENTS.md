@@ -109,6 +109,18 @@ Every completion report must include:
   code. Organization plan columns (`plan_id`, `plan_started_at`, `plan_expires_at`) may
   only be changed by service_role, trusted SQL, or a future billing RPC. Payment code
   (Stripe/bKash/Nagad) is out of scope until Phase 11.
+- Cloudflare rules (Phase 3+): Cloudflare credentials (`CLOUDFLARE_API_TOKEN`,
+  `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_ZONE_ID`, `CLOUDFLARE_SITES_ROOT_DOMAIN`) are
+  server-side only — never prefix them with `VITE_`, never read them in `src/`, never
+  commit them (`.env.example` has commented placeholders only; use `supabase secrets set`
+  for deployed Edge Functions and a git-ignored local env file for development). Server-side
+  Edge Function code lives in `supabase/functions/_shared/` and must never be imported from
+  `src/` (ESLint `no-restricted-imports` + `tests/unit/cloudflare/import-boundary.test.ts`).
+  Never log the Cloudflare API token or include it in error messages/stack traces; the
+  client redacts it. Unit tests must mock `fetch` — no real Cloudflare API calls in tests,
+  scripts or CI. `wrangler.toml` must never contain real account/zone ids, routes or
+  bindings unless the approved step adds them; do not create real Cloudflare resources
+  without explicit approval.
 - Database changes require a new migration + `pnpm supabase:types`; never edit an existing
   migration. Run `pnpm verify:rls` and `pnpm verify:tenancy` against the local stack before
   committing schema or policy changes.

@@ -24,12 +24,13 @@ Two hard constraints shape every plane below:
 | Control plane | Tenancy, auth, metadata, jobs, RLS, consent/audit       | Supabase (Postgres, Auth, RLS, Storage, Edge Functions)                    | **BUILT**: `profiles` table + auth flows (email sign-up/sign-in/sign-out/password reset), tenancy schema (`organizations`, `organization_members`, `invitations`, `platform_admins`) with RLS, DB-enforced RBAC and personal-org trigger, generated types, typed browser client. Tenancy **UI** (org switcher, team management, invitations) is **BUILT** for Steps 2.1-2.2; plans, plan limits (`plans`, `plan_limits`, `check_plan_limit`, `get_plan_limit`) and immutable `audit_logs` with owner/admin read access are **BUILT** for Step 2.4; payments/billing (Phase 11), other tables (sites, domains) and Edge Functions are **PLANNED** |
 | Build plane   | Pull a customer's site, install, build, store artefacts | Cloudflare Workers, Containers, Queues, R2                                 | **PLANNED**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | Serving plane | Serve published sites on subdomains and custom domains  | Cloudflare Workers, R2, KV                                                 | **PLANNED**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| Edge/DNS      | Wildcard DNS, custom-domain validation, certificates    | Cloudflare                                                                 | **PLANNED**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Edge/DNS      | Wildcard DNS, custom-domain validation, certificates    | Cloudflare                                                                 | **BUILT (Step 3.1)**: server-side Cloudflare env validation, API client (`supabase/functions/_shared/cloudflare/client.ts`) and `wrangler.toml` scaffold; **PLANNED**: real DNS records, Worker routes, R2/KV and certificates (Steps 3.2–3.3, 4.3)                                                                                                                                                                                                                                                                                                                                                                                              |     |
 | CI            | Typecheck, lint, format, unit tests, build, e2e, RLS    | GitHub Actions                                                             | **BUILT**: `.github/workflows/ci.yml` â€” one sequential `ci` job on push/PR to `main`; local Supabase stack provisioned on the runner                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 
 The dashboard talks to Supabase Auth (`/auth/v1`) and PostgREST (`/rest/v1`) on the local
-Supabase stack when a user signs in, signs up, resets a password or loads their profile. No
-build or serving plane exists yet, and no hosted Supabase project is configured.
+Supabase stack when a user signs in, signs up, resets a password or loads their profile. The
+Cloudflare API client exists as server-side scaffolding but is not called anywhere yet; no
+build or serving plane exists and no hosted Supabase project is configured.
 
 ## 3. Repository layout (BUILT)
 
@@ -62,7 +63,11 @@ src/
 supabase/
   config.toml          local stack: ports 54421/54422, auth, disabled services
   migrations/*.sql     schema, triggers and RLS policies
+  functions/_shared/   server-side Edge Function scaffolding only (no endpoints yet):
+    env.ts             Zod validation of CLOUDFLARE_* from process.env
+    cloudflare/client.ts  framework-agnostic Cloudflare API client (verifyToken, zones, DNS records)
 scripts/verify-rls.mjs RLS isolation proof (needs the local stack)
+wrangler.toml          Cloudflare Workers config scaffold (name + compatibility_date only)
 tests/{unit,e2e}/
 ```
 
@@ -478,10 +483,88 @@ checkout â†’ pnpm (12.27.0) â†’ node (.nvmrc, cache: pnpm) â†’ pn
 - **Branch protection** is a manual one-time setting on GitHub (`ci` check required on
   `main`); it is not configured by code.
 
-## 9. Non-goals for this step
+## 9. Cloudflare Base (Phase 3)
 
-No Edge Functions, Workers, payment/billing integration (Phase 11), uploads, analytics,
-demo data, or tables beyond `public.profiles`, `public.organizations`,
+### Step 3.1 — Server-side foundation (BUILT; DNS/Workers PLANNED)
+
+**Status: scaffolding only.** No real Cloudflare resources are created in this step: no
+DNS records, no Workers, no routes, no R2 buckets, no KV namespaces, and no request is
+ever made to the real Cloudflare API in code paths executed by tests or CI.
+
+**Server-side credentials (never in the browser):**
+
+- `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_ZONE_ID`,
+  `CLOUDFLARE_SITES_ROOT_DOMAIN` live only in server-side environment variables.
+- `supabase/functions/_shared/env.ts` validates them with Zod from `process.env` (never
+  `import.meta.env`), returns a frozen typed config (`CloudflareServerConfig`) via
+  `loadServerEnv()` / `readServerEnv()`, and throws `ServerEnvValidationError` naming each
+  failing variable and rule without echoing values.
+  - token: non-empty, no whitespace, must not start with `Bearer `;
+  - account/zone ids: non-empty, no whitespace (Cloudflare ids are normally 32-char hex);
+  - sites root domain: bare lowercase hostname (no protocol, port, path or trailing dot).
+- These values are never `VITE_` variables and are never read by `src/config/env.ts` or
+  any client code. For deployed Edge Functions they are set with `supabase secrets set`;
+  locally they belong in a git-ignored env file. `.env.example` holds commented
+  placeholders only.
+- **Import boundary:** ESLint `no-restricted-imports` blocks `src/**` from importing
+  `supabase/functions/**`, and `tests/unit/cloudflare/import-boundary.test.ts` scans `src/`
+  for any such import or raw reference.
+
+**Cloudflare API client (`supabase/functions/_shared/cloudflare/client.ts`):**
+
+- Framework-agnostic (no Supabase imports) so it can be reused from Workers later.
+- `CloudflareClient` / `createCloudflareClient(config)` with methods `verifyToken`
+  (`GET /user/tokens/verify`), `getZone` (`GET /zones/{zone_id}`), `listDnsRecords`
+  (`GET /zones/{zone_id}/dns_records`), `createDnsRecord`
+  (`POST /zones/{zone_id}/dns_records`), `updateDnsRecord`
+  (`PATCH /zones/{zone_id}/dns_records/{record_id}`) and `deleteDnsRecord`
+  (`DELETE /zones/{zone_id}/dns_records/{record_id}`).
+- Base URL `https://api.cloudflare.com/client/v4`; sends `Authorization: Bearer <token>`
+  and `Content-Type: application/json`; parses the Cloudflare envelope
+  `{ success, errors, messages, result }`.
+- Typed errors: `CloudflareApiError` (HTTP status, error codes, sanitized messages, never
+  the token) and `CloudflareRequestError` (`kind: 'timeout' | 'network'`). Requests use an
+  `AbortController` with a configurable timeout (default 10 s). The token is never logged
+  and is redacted from error text if Cloudflare ever echoes it.
+- Unit tests mock `fetch` (no real network): request URLs/headers/bodies, success
+  parsing, error envelope mapping, token redaction/absence from messages and stack traces,
+  AbortController timeout, network failure.
+
+**Wrangler scaffold (`wrangler.toml` at repository root):**
+
+- Chosen at the root because no Worker source exists yet; Step 3.2 adds the first Worker
+  and can keep this account-level config or split it under `workers/`.
+- Contains only `name = "subdomain-workers"` and `compatibility_date = "2026-12-01"`.
+  No `account_id`, `zone_id`, routes, R2 bindings, KV namespaces or secrets are committed
+  (`CLOUDFLARE_ACCOUNT_ID` / `CLOUDFLARE_ZONE_ID` come from the environment or
+  `wrangler login`). Wrangler is added as a devDependency in Step 3.2 when the first Worker
+  is created; no `cf:verify` script is added (it would need real credentials). `.wrangler/`
+  local cache is git-ignored.
+
+**Wildcard DNS and routing plan (documentation only — nothing created yet):**
+
+- Wildcard DNS record: `*` `AAAA` `100::` **proxied** for the sites root domain
+  (`livocal.app`), plus explicit `A`/`AAAA`/`CNAME` records for `app`, `api` and `www`
+  pointing at their respective endpoints. `100::` is Cloudflare's discard prefix used as a
+  placeholder origin when the Worker intercepts the request; it is not a real server.
+- Worker route plan: `*.livocal.app/*` → **Router Worker** (Step 3.2), which resolves the
+  subdomain to a site and serves content from R2/KV or proxies to the origin.
+- **No DNS API call per new subdomain:** because the wildcard record already routes every
+  one-level subdomain through the Worker, creating a new customer subdomain needs only a
+  database change plus a KV update (Step 4.3) — never a Cloudflare DNS mutation.
+- **One-level subdomain limit:** Cloudflare's Free Universal SSL covers the apex
+  (`livocal.app`) and single-level wildcard (`*.livocal.app`) only. Deeper names such as
+  `a.b.livocal.app` are not covered by that certificate and would need a separate
+  certificate (e.g. Advanced Certificate Manager / Total TLS) — unsupported by the
+  wildcard-only plan and rejected in future validation.
+- Because the explicit `app`/`api`/`www` records are also one level under the root, they
+  are covered by the same Universal SSL certificate.
+
+## 10. Non-goals for this step
+
+No Edge Function endpoints (`index.ts` with `serve()`), Workers, Worker routes, Cloudflare
+API calls, DNS records, R2/KV bindings, payment/billing integration (Phase 11), uploads,
+analytics, demo data, or tables beyond `public.profiles`, `public.organizations`,
 `public.organization_members`, `public.invitations`, `public.platform_admins`,
 `public.plans`, `public.plan_limits` and `public.audit_logs`. No sites/domains tables yet,
 no plan/billing UI and no audit-log viewer; plan limits are not yet enforced on any insert

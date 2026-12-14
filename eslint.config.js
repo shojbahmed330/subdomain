@@ -70,6 +70,20 @@ export default tseslint.config(
             'Read environment values only through the validated config in src/config/env.ts.',
         },
       ],
+      // Server-side Edge Function code (including the Cloudflare client and
+      // server env validation) must never be imported into the browser bundle.
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['**/supabase/functions/**', '**/supabase/functions'],
+              message:
+                'Client code in src/ must not import server-side Edge Function modules from supabase/functions/.',
+            },
+          ],
+        },
+      ],
     },
   },
   {
@@ -91,7 +105,12 @@ export default tseslint.config(
     },
   },
   {
-    files: ['*.config.{ts,js,mjs}', 'tests/**/*.{ts,tsx}', 'scripts/**/*.mjs'],
+    files: [
+      '*.config.{ts,js,mjs}',
+      'tests/**/*.{ts,tsx}',
+      'scripts/**/*.mjs',
+      'supabase/functions/**/*.ts',
+    ],
     languageOptions: {
       globals: {
         ...globals.node,

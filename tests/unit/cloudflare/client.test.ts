@@ -1,0 +1,322 @@
+import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
+
+import {
+  CLOUDFLARE_API_BASE_URL,
+  CloudflareApiError,
+  CloudflareRequestError,
+  createCloudflareClient,
+  type CloudflareResponse,
+  type CreateDnsRecordInput,
+  type DnsRecord,
+} from '../../../supabase/functions/_shared/cloudflare/client';
+
+const API_TOKEN = 'cf-test-token-never-log-me-123';
+const ACCOUNT_ID = 'a'.repeat(32);
+const ZONE_ID = 'b'.repeat(32);
+
+function createClient(overrides: { readonly timeoutMs?: number } = {}) {
+  return createCloudflareClient({
+    apiToken: API_TOKEN,
+    accountId: ACCOUNT_ID,
+    zoneId: ZONE_ID,
+    ...(overrides.timeoutMs !== undefined ? { timeoutMs: overrides.timeoutMs } : {}),
+  });
+}
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    json: () => Promise.resolve(body),
+  } as unknown as Response;
+}
+
+function successEnvelope<T>(result: T, status = 200): Response {
+  const envelope: CloudflareResponse<T> = {
+    success: true,
+    errors: [],
+    messages: [],
+    result,
+  };
+  return jsonResponse(envelope, status);
+}
+
+function fetchMock(): Mock<typeof fetch> {
+  const mock = vi.fn<typeof fetch>();
+  vi.stubGlobal('fetch', mock);
+  return mock;
+}
+
+interface FetchCall {
+  readonly url: string;
+  readonly init: RequestInit;
+}
+
+function callAt(mock: Mock<typeof fetch>, index = 0): FetchCall {
+  const raw = mock.mock.calls[index];
+  if (raw === undefined) throw new Error(`fetch call ${index} was not made`);
+  const input = raw[0];
+  const url =
+    typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+  return { url, init: raw[1] ?? {} };
+}
+
+function header(init: RequestInit, name: string): string | undefined {
+  const headers = init.headers as Record<string, string> | undefined;
+  return headers?.[name];
+}
+
+function bodyText(init: RequestInit): string | undefined {
+  return typeof init.body === 'string' ? init.body : undefined;
+}
+
+const DNS_RECORD: DnsRecord = {
+  id: 'rec-1',
+  type: 'AAAA',
+  name: '*',
+  content: '100::',
+  proxied: true,
+  ttl: 1,
+};
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe('CloudflareClient', () => {
+  it('verifyToken sends GET /user/tokens/verify with the Authorization header and parses the envelope', async () => {
+    const mock = fetchMock();
+    mock.mockResolvedValue(successEnvelope({ id: 'token-1', status: 'active' }));
+
+    const result = await createClient().verifyToken();
+
+    expect(result).toEqual({ id: 'token-1', status: 'active' });
+    const { url, init } = callAt(mock);
+    expect(url).toBe(`${CLOUDFLARE_API_BASE_URL}/user/tokens/verify`);
+    expect(init.method).toBe('GET');
+    expect(header(init, 'Authorization')).toBe(`Bearer ${API_TOKEN}`);
+    expect(header(init, 'Content-Type')).toBe('application/json');
+    expect(init.body).toBeUndefined();
+    expect(init.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it('getZone requests /zones/{zone_id}', async () => {
+    const mock = fetchMock();
+    mock.mockResolvedValue(successEnvelope({ id: ZONE_ID, name: 'livocal.app', status: 'active' }));
+
+    const zone = await createClient().getZone();
+
+    expect(zone).toEqual({ id: ZONE_ID, name: 'livocal.app', status: 'active' });
+    const { url, init } = callAt(mock);
+    expect(url).toBe(`${CLOUDFLARE_API_BASE_URL}/zones/${ZONE_ID}`);
+    expect(init.method).toBe('GET');
+    expect(header(init, 'Authorization')).toBe(`Bearer ${API_TOKEN}`);
+  });
+
+  it('listDnsRecords sends filter parameters as query string', async () => {
+    const mock = fetchMock();
+    mock.mockResolvedValue(successEnvelope([DNS_RECORD]));
+
+    const records = await createClient().listDnsRecords({
+      type: 'AAAA',
+      name: 'app.livocal.app',
+      perPage: 50,
+      proxied: true,
+    });
+
+    expect(records).toEqual([DNS_RECORD]);
+    const { url, init } = callAt(mock);
+    const parsed = new URL(url);
+    expect(`${parsed.origin}${parsed.pathname}`).toBe(
+      `${CLOUDFLARE_API_BASE_URL}/zones/${ZONE_ID}/dns_records`,
+    );
+    expect(parsed.searchParams.get('type')).toBe('AAAA');
+    expect(parsed.searchParams.get('name')).toBe('app.livocal.app');
+    expect(parsed.searchParams.get('per_page')).toBe('50');
+    expect(parsed.searchParams.get('proxied')).toBe('true');
+    expect(init.method).toBe('GET');
+  });
+
+  it('createDnsRecord sends POST with JSON body and headers', async () => {
+    const mock = fetchMock();
+    mock.mockResolvedValue(successEnvelope(DNS_RECORD));
+
+    const input: CreateDnsRecordInput = {
+      type: 'AAAA',
+      name: '*',
+      content: '100::',
+      proxied: true,
+      ttl: 1,
+    };
+    const record = await createClient().createDnsRecord(input);
+
+    expect(record).toEqual(DNS_RECORD);
+    const { url, init } = callAt(mock);
+    expect(url).toBe(`${CLOUDFLARE_API_BASE_URL}/zones/${ZONE_ID}/dns_records`);
+    expect(init.method).toBe('POST');
+    expect(header(init, 'Authorization')).toBe(`Bearer ${API_TOKEN}`);
+    expect(header(init, 'Content-Type')).toBe('application/json');
+    expect(JSON.parse(bodyText(init) ?? '')).toEqual(input);
+    expect(bodyText(init) ?? '').not.toContain(API_TOKEN);
+  });
+
+  it('updateDnsRecord sends PATCH to the record id and deleteDnsRecord sends DELETE', async () => {
+    const mock = fetchMock();
+    mock.mockResolvedValueOnce(
+      successEnvelope({ ...DNS_RECORD, content: '192.0.2.10', proxied: false }),
+    );
+    const updated = await createClient().updateDnsRecord('rec-1', {
+      content: '192.0.2.10',
+      proxied: false,
+    });
+    expect(updated.content).toBe('192.0.2.10');
+
+    const patch = callAt(mock, 0);
+    expect(patch.url).toBe(`${CLOUDFLARE_API_BASE_URL}/zones/${ZONE_ID}/dns_records/rec-1`);
+    expect(patch.init.method).toBe('PATCH');
+    expect(JSON.parse(bodyText(patch.init) ?? '')).toEqual({
+      content: '192.0.2.10',
+      proxied: false,
+    });
+
+    mock.mockResolvedValueOnce(successEnvelope({ id: 'rec-1' }));
+    const deleted = await createClient().deleteDnsRecord('rec-1');
+    expect(deleted).toEqual({ id: 'rec-1' });
+    const del = callAt(mock, 1);
+    expect(del.url).toBe(`${CLOUDFLARE_API_BASE_URL}/zones/${ZONE_ID}/dns_records/rec-1`);
+    expect(del.init.method).toBe('DELETE');
+    expect(del.init.body).toBeUndefined();
+  });
+
+  it('throws CloudflareApiError with codes and messages for an error envelope, without the token', async () => {
+    const mock = fetchMock();
+    mock.mockResolvedValue(
+      jsonResponse(
+        {
+          success: false,
+          errors: [
+            { code: 1000, message: 'Invalid API Token' },
+            { code: 9109, message: 'Unauthorized to access requested resource' },
+          ],
+          messages: [],
+          result: null,
+        },
+        403,
+      ),
+    );
+
+    let caught: unknown;
+    try {
+      await createClient().verifyToken();
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(CloudflareApiError);
+    const apiError = caught as CloudflareApiError;
+    expect(apiError.name).toBe('CloudflareApiError');
+    expect(apiError.status).toBe(403);
+    expect(apiError.codes).toEqual([1000, 9109]);
+    expect(apiError.errors).toEqual([
+      { code: 1000, message: 'Invalid API Token' },
+      { code: 9109, message: 'Unauthorized to access requested resource' },
+    ]);
+    expect(apiError.message).toContain('1000: Invalid API Token');
+    expect(apiError.message).toContain('9109: Unauthorized to access requested resource');
+    expect(apiError.message).not.toContain(API_TOKEN);
+    expect(apiError.stack ?? '').not.toContain(API_TOKEN);
+  });
+
+  it('redacts the API token even if a Cloudflare error message echoes it', async () => {
+    const mock = fetchMock();
+    mock.mockResolvedValue(
+      jsonResponse(
+        {
+          success: false,
+          errors: [{ code: 1000, message: `Rejected token ${API_TOKEN}` }],
+          messages: [],
+          result: null,
+        },
+        401,
+      ),
+    );
+
+    let caught: unknown;
+    try {
+      await createClient().verifyToken();
+    } catch (error) {
+      caught = error;
+    }
+
+    const apiError = caught as CloudflareApiError;
+    expect(apiError.message).toContain('[redacted]');
+    expect(apiError.message).not.toContain(API_TOKEN);
+    expect(apiError.errors[0]?.message).not.toContain(API_TOKEN);
+    expect(apiError.stack ?? '').not.toContain(API_TOKEN);
+  });
+
+  it('throws a typed timeout error and aborts the request via AbortController', async () => {
+    const mock = fetchMock();
+    mock.mockImplementation(
+      (_input: RequestInfo | URL, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            reject(new DOMException('The operation was aborted.', 'AbortError'));
+          });
+        }),
+    );
+
+    let caught: unknown;
+    try {
+      await createClient({ timeoutMs: 25 }).verifyToken();
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(CloudflareRequestError);
+    const requestError = caught as CloudflareRequestError;
+    expect(requestError.name).toBe('CloudflareRequestError');
+    expect(requestError.kind).toBe('timeout');
+    expect(requestError.message).toContain('timed out after 25ms');
+    expect(requestError.message).not.toContain(API_TOKEN);
+    expect(requestError.stack ?? '').not.toContain(API_TOKEN);
+
+    const { init } = callAt(mock);
+    expect(init.signal?.aborted).toBe(true);
+  });
+
+  it('throws a typed network error when fetch fails', async () => {
+    const mock = fetchMock();
+    mock.mockRejectedValue(new TypeError('fetch failed'));
+
+    let caught: unknown;
+    try {
+      await createClient().verifyToken();
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(CloudflareRequestError);
+    const requestError = caught as CloudflareRequestError;
+    expect(requestError.kind).toBe('network');
+    expect(requestError.message).toBe('Unable to reach the Cloudflare API. Please try again.');
+    expect(requestError.message).not.toContain(API_TOKEN);
+    expect(requestError.stack ?? '').not.toContain(API_TOKEN);
+  });
+
+  it('throws CloudflareApiError for an unreadable or non-envelope response', async () => {
+    const mock = fetchMock();
+    mock.mockResolvedValue({
+      ok: false,
+      status: 502,
+      json: () => Promise.reject(new SyntaxError('Unexpected token <')),
+    } as unknown as Response);
+
+    await expect(createClient().verifyToken()).rejects.toMatchObject({
+      name: 'CloudflareApiError',
+      status: 502,
+      codes: [],
+    });
+  });
+});
