@@ -269,6 +269,41 @@ main.tsx → App → ErrorBoundary → AppConfigProvider → AppProviders
 | Supabase request error         | Thrown as a descriptive `Error` from the profile helpers (no silent fallback)                   |
 | Auth failure                   | Mapped to static messages from `src/features/auth/api.ts`; raw Supabase errors are never shown  |
 
+## CI
+
+`.github/workflows/ci.yml` runs on every push to `main` and every pull request targeting
+`main`; a concurrency group per ref cancels superseded runs. It uses **one sequential
+`ci` job** (Option A) so the local Supabase stack starts once and is shared by
+`pnpm test:e2e` and `pnpm verify:rls`.
+
+Steps on `ubuntu-latest` (job timeout 30 minutes):
+
+1. `pnpm/action-setup@v4` (pnpm `12.27.0`, from `packageManager`) before
+   `actions/setup-node@v4` with `node-version-file: .nvmrc` and `cache: pnpm` — pnpm has
+   to be on `PATH` first for the built-in pnpm cache to resolve the store
+2. `pnpm install --frozen-lockfile`
+3. `pnpm check` (typecheck, lint, format:check, unit tests, build)
+4. `supabase/setup-cli@v1` pinned to `3.6.0` (matches `devDependencies.supabase`)
+5. `supabase start` (10 minute timeout, captured log printed on failure, then polls the
+   REST endpoint on port 54421 until it responds) and `supabase db reset --no-seed` to
+   prove the migrations replay from scratch
+6. `pnpm exec playwright install --with-deps chromium`
+7. `pnpm test:e2e` — `playwright.config.ts` reads the API URL and anon key from
+   `supabase status -o env` at config load, so no extra env export step is needed
+8. `pnpm verify:rls` against the same running stack
+9. On failure: uploads `playwright-report/` and `test-results/` (retention 14 days)
+10. Cleanup with `supabase stop --no-backup` whenever the stack was started (even after a
+    failed test or RLS step)
+
+No secrets are referenced or required — the workflow uses the public local Supabase demo
+stack and runs on fork pull requests (`pull_request`, never `pull_request_target`).
+Supabase's `start` output is captured to a file and only printed if it fails, keeping
+demo keys out of the job log.
+
+**Branch protection (manual, one-time):** after the first green run, open GitHub →
+Settings → Branches → protect `main` → enable "Require status checks to pass before
+merging" and select the `ci` check.
+
 ## Documentation
 
 - [Architecture overview](docs/ARCHITECTURE.md) — control/build/serving planes, marked by status

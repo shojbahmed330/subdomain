@@ -169,12 +169,54 @@ Deviations / decisions:
   the session cleared; the full navigation also resets Router and Query state.
 - **No new dependencies** except `@hookform/resolvers` (offical RHF resolver package).
 
+## Step 1.4 — Continuous integration (complete)
+
+**Status: workflow added and verified locally; the GitHub Actions run is recorded at the end
+of this section once it completed.**
+
+Shipped:
+
+- [x] `.github/workflows/ci.yml` — triggers on push to `main` and `pull_request` targeting
+      `main`, `permissions: contents: read`, concurrency group per ref with
+      `cancel-in-progress`, single sequential `ci` job with a 30 minute timeout
+- [x] Steps: `actions/checkout@v4` → `pnpm/action-setup@v4` (pnpm `12.27.0`, matching
+      `packageManager`) → `actions/setup-node@v4` (`node-version-file: .nvmrc`,
+      `cache: pnpm`) → `pnpm install --frozen-lockfile` → `pnpm check`
+- [x] Supabase in CI: `supabase/setup-cli@v1` pinned to `3.6.0` (matches
+      `devDependencies.supabase`), `supabase start` with a 10 minute timeout, a 60 second
+      REST health poll, `supabase db reset --no-seed` to prove migrations replay, and
+      `supabase stop --no-backup` in an always-running cleanup step
+- [x] `pnpm exec playwright install --with-deps chromium`, then `pnpm test:e2e` and
+      `pnpm verify:rls` against the same stack
+- [x] Playwright report (`playwright-report/`, `test-results/`) uploaded with
+      `if: failure()`, retention 14 days
+- [x] No secrets in the workflow; it uses only the public local stack and is fork-safe
+- [x] README "CI" section + manual branch-protection instructions, ARCHITECTURE "CI
+      pipeline" section, AGENTS rule that CI must pass before merging
+
+Design decision: **one sequential `ci` job (Option A)** rather than separate `check` and
+`e2e` jobs, because the Supabase stack startup (~1-2 minutes plus image pulls) is paid once
+and shared by e2e and the RLS verification. The downside — a unit-test failure delays the
+Supabase startup by the length of `pnpm check` — is acceptable at this size.
+
+Local verification of the exact CI sequence:
+
+| Command                          | Result                                             |
+| -------------------------------- | -------------------------------------------------- |
+| `pnpm install --frozen-lockfile` | exit 0, lockfile up to date                        |
+| `pnpm check`                     | exit 0, 106 unit tests, build succeeded            |
+| `supabase start`                 | exit 0, REST API HTTP 200 on the first health poll |
+| `supabase db reset --no-seed`    | exit 0, migration re-applied to a clean database   |
+| `pnpm test:e2e`                  | exit 0, 19 passed                                  |
+| `pnpm verify:rls`                | exit 0, 13/13 checks passed                        |
+| `supabase stop --no-backup`      | exit 0                                             |
+
 ## Next steps (planned)
 
-- **Step 1.4 — CI**: GitHub Actions running `pnpm check` and `pnpm test:e2e` (e2e will need
-  a Supabase service container or a documented local-only gate).
-- **Phase 2**: roles, organizations, tenancy tables (organizations, memberships, sites,
-  domains), tenant-scoped RLS, hosted Supabase deployment approval gate, Edge Functions.
+- **Phase 2 — tenancy**: organizations, memberships, roles, tenant-scoped RLS, sites and
+  domains tables; hosted Supabase project + `db push` under an explicit approval gate.
+- **Later**: build plane (isolated containers, queues, R2), serving plane (Workers, KV,
+  custom domains), billing.
 
 Planned planes (control, build, serving) and their open questions are tracked in
 [docs/ARCHITECTURE.md](ARCHITECTURE.md).

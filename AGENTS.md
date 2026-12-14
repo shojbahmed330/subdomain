@@ -34,6 +34,8 @@ control/build/serving planes is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
   bundle, so never put a token, key, service-role key or password in one.
 - **If `pnpm check` or `pnpm test:e2e` fails, do not push to `main`.** Fix it, or report
   the failure with the raw output and stop.
+- **CI must pass before merging to `main`.** The `ci` workflow (`.github/workflows/ci.yml`)
+  is the required status check; do not merge a red or missing run.
 - **Never ask a human to paste a token in chat**, and never write credentials into a file,
   a commit, or a remote URL. If authentication fails, stop and report the exact error.
 - Run the verification commands yourself and quote real output. Never claim a command

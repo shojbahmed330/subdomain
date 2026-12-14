@@ -25,7 +25,7 @@ Two hard constraints shape every plane below:
 | Build plane   | Pull a customer's site, install, build, store artefacts | Cloudflare Workers, Containers, Queues, R2                                 | **PLANNED**                                                                                                                                                                                                                          |
 | Serving plane | Serve published sites on subdomains and custom domains  | Cloudflare Workers, R2, KV                                                 | **PLANNED**                                                                                                                                                                                                                          |
 | Edge/DNS      | Wildcard DNS, custom-domain validation, certificates    | Cloudflare                                                                 | **PLANNED**                                                                                                                                                                                                                          |
-| CI            | Typecheck, lint, format, unit, e2e, build               | GitHub Actions                                                             | **PLANNED** (Step 1.4)                                                                                                                                                                                                               |
+| CI            | Typecheck, lint, format, unit tests, build, e2e, RLS    | GitHub Actions                                                             | **BUILT**: `.github/workflows/ci.yml` — one sequential `ci` job on push/PR to `main`; local Supabase stack provisioned on the runner                                                                                                 |
 
 The dashboard talks to Supabase Auth (`/auth/v1`) and PostgREST (`/rest/v1`) on the local
 Supabase stack when a user signs in, signs up, resets a password or loads their profile. No
@@ -185,7 +185,34 @@ Open questions recorded for later steps (not decided here):
   lookups) without weakening the per-user profile policies.
 - Hosted Supabase redirect URLs and email templates for production (an approval gate).
 
-## 7. Non-goals for this step
+## 7. CI pipeline (BUILT)
+
+`.github/workflows/ci.yml` runs on `ubuntu-latest` for every push to `main` and every pull
+request targeting `main`. One sequential `ci` job keeps the pipeline simple and lets the
+same local Supabase stack serve both the Playwright suite and the RLS checks.
+
+```text
+checkout → pnpm (12.27.0) → node (.nvmrc, cache: pnpm) → pnpm install --frozen-lockfile
+        → pnpm check (typecheck, lint, format, unit, build)
+        → supabase/setup-cli 3.6.0 → supabase start (+ REST health poll) → db reset --no-seed
+        → playwright install chromium → pnpm test:e2e → pnpm verify:rls
+        → upload playwright-report on failure → supabase stop --no-backup (always)
+```
+
+- **No secrets:** the workflow only talks to the local Docker stack, so it also runs on
+  pull requests from forks (`pull_request`, never `pull_request_target`).
+- **Versions are pinned by the repository, not by the workflow:** Node comes from
+  `.nvmrc`, pnpm from `packageManager`, the Supabase CLI version matches
+  `devDependencies.supabase`.
+- **Reliability:** `supabase start` has a 10 minute timeout, its output is captured and
+  printed only on failure (keeping demo keys out of logs), and a 60 second REST health
+  poll guards against a prematurely "ready" stack.
+- **Failure behaviour:** any failing step fails the job; the Playwright report and test
+  results are uploaded with `if: failure()`, and containers are stopped with `if: always()`.
+- **Branch protection** is a manual one-time setting on GitHub (`ci` check required on
+  `main`); it is not configured by code.
+
+## 8. Non-goals for this step
 
 No Edge Functions, Workers, RBAC, billing, uploads, analytics or demo data, and no tables
 beyond `public.profiles`. Authentication UI exists for email/password only (no OAuth, MFA
