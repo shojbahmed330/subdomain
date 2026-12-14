@@ -18,16 +18,18 @@ Two hard constraints shape every plane below:
 
 ## 2. Planes
 
-| Plane         | Responsibility                                          | Technology                                                                 | Status                                                                                                                       |
-| ------------- | ------------------------------------------------------- | -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| Dashboard SPA | Operator UI: overview, sites, domains, deploys, billing | React, Vite, TypeScript, Tailwind, React Router, TanStack Query, RHF + Zod | **BUILT**: shell, routing, tokens, env validation, error handling. Screens for sites/domains/deploys/billing are **PLANNED** |
-| Control plane | Tenancy, auth, metadata, jobs, RLS, consent/audit       | Supabase (Postgres, Auth, RLS, Storage, Edge Functions)                    | **PLANNED** (Step 1.2 / 1.3). No Supabase files, tables or migrations exist yet                                              |
-| Build plane   | Pull a customer's site, install, build, store artefacts | Cloudflare Workers, Containers, Queues, R2                                 | **PLANNED**                                                                                                                  |
-| Serving plane | Serve published sites on subdomains and custom domains  | Cloudflare Workers, R2, KV                                                 | **PLANNED**                                                                                                                  |
-| Edge/DNS      | Wildcard DNS, custom-domain validation, certificates    | Cloudflare                                                                 | **PLANNED**                                                                                                                  |
-| CI            | Typecheck, lint, format, unit, e2e, build               | GitHub Actions                                                             | **PLANNED** (Step 1.4)                                                                                                       |
+| Plane         | Responsibility                                          | Technology                                                                 | Status                                                                                                                                                        |
+| ------------- | ------------------------------------------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Dashboard SPA | Operator UI: overview, sites, domains, deploys, billing | React, Vite, TypeScript, Tailwind, React Router, TanStack Query, RHF + Zod | **BUILT**: shell, routing, tokens, env validation, error handling. Screens for sites/domains/deploys/billing are **PLANNED**                                  |
+| Control plane | Tenancy, auth, metadata, jobs, RLS, consent/audit       | Supabase (Postgres, Auth, RLS, Storage, Edge Functions)                    | **BUILT**: `profiles` table, signup trigger, RLS policies, generated types, typed browser client. Auth flows, other tables and Edge Functions are **PLANNED** |
+| Build plane   | Pull a customer's site, install, build, store artefacts | Cloudflare Workers, Containers, Queues, R2                                 | **PLANNED**                                                                                                                                                   |
+| Serving plane | Serve published sites on subdomains and custom domains  | Cloudflare Workers, R2, KV                                                 | **PLANNED**                                                                                                                                                   |
+| Edge/DNS      | Wildcard DNS, custom-domain validation, certificates    | Cloudflare                                                                 | **PLANNED**                                                                                                                                                   |
+| CI            | Typecheck, lint, format, unit, e2e, build               | GitHub Actions                                                             | **PLANNED** (Step 1.4)                                                                                                                                        |
 
-No plane consumes another yet: this build makes **no network requests of any kind**.
+The dashboard now ships a typed Supabase browser client, but no screen calls it and no
+build or serving plane exists yet. The only network traffic this repository can produce is
+the browser talking to the local Supabase stack when a developer runs `pnpm verify:rls`.
 
 ## 3. Repository layout (BUILT)
 
@@ -47,12 +49,18 @@ src/
     landing/           public page
     dashboard/         layout, nav model, mobile drawer, overview screen
     errors/            not-found, route error, configuration error
+    profile/           typed data access for the signed-in user's profile
   components/
     ErrorBoundary.tsx  global render-error boundary
     ui/                Button (+ shared button styles), Badge
-  lib/                 framework-agnostic helpers
+  lib/                 framework-agnostic helpers (cn) and supabase/ typed browser client
   routes/              path constants
   styles/              Tailwind entry + design tokens
+  types/database.ts    generated from the local Supabase schema
+supabase/
+  config.toml          local stack: ports 54421/54422, auth, disabled services
+  migrations/*.sql     schema, triggers and RLS policies
+scripts/verify-rls.mjs RLS isolation proof (needs the local stack)
 tests/{unit,e2e}/
 ```
 
@@ -72,7 +80,7 @@ branch on failure.
 ## 4. Runtime flow (BUILT)
 
 1. `index.html` loads `src/main.tsx`.
-2. `readEnv(import.meta.env)` validates the three `VITE_*` variables with Zod.
+2. `readEnv(import.meta.env)` validates the five `VITE_*` variables with Zod.
 3. On failure: `ConfigErrorScreen` lists variable names and the failed rule (never values).
 4. On success: `App` mounts `ErrorBoundary` → `AppConfigProvider` → `AppProviders`
    (TanStack Query) → `RouterProvider`.
@@ -81,7 +89,41 @@ branch on failure.
 Rejected input never reaches the UI: the config error screen is the only surface that
 exposes validation messages, and those messages are static strings chosen by developers.
 
-## 5. Planned data flow (PLANNED)
+## 5. Control plane: profiles and RLS (BUILT)
+
+One migration, `supabase/migrations/20261214120000_create_profiles.sql`, defines the first
+control-plane object.
+
+```text
+auth.users (1) ──cascade delete── (1) public.profiles
+                                      id uuid pk, email, full_name, avatar_url,
+                                      created_at, updated_at
+                                      RLS: SELECT / UPDATE where auth.uid() = id
+```
+
+- **Creation:** `AFTER INSERT ON auth.users` runs `public.handle_new_user()`
+  (`security definer`, `set search_path = ''`, `on conflict (id) do nothing`), inserting
+  `id` and `email`. Signup therefore cannot fail because of RLS.
+- **Privileges:** `revoke all from anon`; `grant select, update to authenticated`.
+  `service_role` keeps its default privileges and is used only by trusted tooling, never by
+  the browser. Users get no INSERT or DELETE grant.
+- **Policies:** `profiles_select_own` and `profiles_update_own`, both `to authenticated`
+  with `using ((select auth.uid()) = id)`. UPDATE adds `with check ((select auth.uid()) = id)`
+  so a row cannot be re-owned. There is deliberately **no INSERT and no DELETE policy**:
+  rows are created by the trigger and removed by the cascade.
+- **updated_at:** `set_updated_at()` BEFORE UPDATE trigger, `security invoker`.
+- **Verification:** `pnpm verify:rls` signs up two real users through the local Auth API and
+  asserts read/update isolation, blocked ownership transfer, blocked INSERT/DELETE and
+  anonymous denial. 13/13 checks pass (evidence in `docs/PROGRESS.md`).
+- **Types and client:** `src/types/database.ts` is generated
+  (`pnpm supabase:types`) and committed; `src/lib/supabase/client.ts` memoises
+  `SupabaseClient<Database>` from validated public config; `src/features/profile/api.ts`
+  is the typed access layer (no UI yet).
+
+Auth **flows**, session handling and route protection are **PLANNED** (Step 1.3). Tenancy
+tables (organizations, memberships, sites, domains, plans) are **NOT BUILT**.
+
+## 6. Planned data flow (PLANNED)
 
 ```text
 Dashboard SPA ──HTTPS──▶ Supabase Auth ──JWT──▶ Postgres (RLS per tenant)
@@ -101,8 +143,8 @@ Open questions recorded for later steps (not decided here):
 - Whether custom-domain TLS is Cloudflare-managed or customer-provided.
 - Where deployment artefacts are versioned and how rollbacks are expressed.
 
-## 6. Non-goals for this step
+## 7. Non-goals for this step
 
-No database, migrations, RLS policies, Edge Functions, Workers, authentication, billing,
-uploads, analytics or demo data. Anything not marked **BUILT** above is documentation of
+No Edge Functions, Workers, authentication UI, billing, uploads, analytics or demo data, and
+no tables beyond `public.profiles`. Anything not marked **BUILT** above is documentation of
 intent only.

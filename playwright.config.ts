@@ -25,6 +25,8 @@ export default defineConfig({
       VITE_APP_ENV: 'development',
       VITE_SITES_ROOT_DOMAIN: 'sites.example.com',
       VITE_DASHBOARD_URL: BASE_URL,
+      VITE_SUPABASE_URL: 'http://127.0.0.1:54421',
+      VITE_SUPABASE_ANON_KEY: 'eyJhbGciOiJIUzI1NiJ9.eyJyb2xlIjoiYW5vbiJ9.test-signature',
     },
   },
 });

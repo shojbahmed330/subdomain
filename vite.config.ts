@@ -31,10 +31,13 @@ export default defineConfig({
     css: false,
     restoreMocks: true,
     // Values used by modules that read the validated config at import time.
+    // The Supabase values are throwaway fixtures, not a real project.
     env: {
       VITE_APP_ENV: 'development',
       VITE_SITES_ROOT_DOMAIN: 'sites.example.com',
       VITE_DASHBOARD_URL: 'http://localhost:5173',
+      VITE_SUPABASE_URL: 'http://127.0.0.1:54421',
+      VITE_SUPABASE_ANON_KEY: 'eyJhbGciOiJIUzI1NiJ9.eyJyb2xlIjoiYW5vbiJ9.test-signature',
     },
   },
 });

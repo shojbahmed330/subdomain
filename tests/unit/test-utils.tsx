@@ -10,6 +10,8 @@ export const testConfig: AppConfig = Object.freeze({
   environment: 'development',
   sitesRootDomain: 'sites.example.com',
   dashboardUrl: 'http://localhost:5173',
+  supabaseUrl: 'http://127.0.0.1:54421',
+  supabaseAnonKey: 'eyJhbGciOiJIUzI1NiJ9.eyJyb2xlIjoiYW5vbiJ9.test-signature',
 });
 
 /** Mounts the real route table in memory at the given path. */

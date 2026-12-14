@@ -64,13 +64,64 @@ Deliberately **not** built in this step:
   hosting configuration when the app is first deployed.
 - `pnpm build` does not run `tsc`; `pnpm check` and CI must run `typecheck` too.
 
-## Next steps
+## Step 1.2 — Supabase control-plane foundation (complete)
 
-- **Step 1.2 — Supabase + database**: control-plane project, migrations, RLS, generated
-  types, data-access layer behind TanStack Query. Requires an explicit approval gate.
-- **Step 1.3 — Authentication**: Supabase Auth, session provider, protected `/dashboard`,
-  tenant scoping enforced in the database.
+**Status: complete locally, pending review.** No hosted Supabase project was created or
+touched; everything ran against the Docker-based local stack.
+
+Shipped:
+
+- [x] `supabase/config.toml` with local defaults on non-default ports (`54421` API, `54422`
+      DB) and Studio/Storage/Realtime/Analytics/Edge Runtime/SMTP disabled for this step
+- [x] Migration `20261214120000_create_profiles.sql`: `public.profiles`, table/column
+      comments, `updated_at` trigger, signup trigger, explicit grants, RLS enabled,
+      SELECT/UPDATE own-row policies, no INSERT/DELETE policy
+- [x] Generated `src/types/database.ts` (committed) + `pnpm supabase:types`
+- [x] `src/lib/supabase/client.ts`: lazy memoised `SupabaseClient<Database>` using only the
+      public anon key; explicit warning that service_role never belongs in the browser
+- [x] `src/features/profile/api.ts`: typed `fetchCurrentProfile` / `updateCurrentProfile`
+      plus TanStack Query `queryOptions` (no UI yet)
+- [x] Env validation extended with `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`,
+      including rejection of `service_role` JWTs and `sb_secret_` keys; https required in
+      production; configuration error screen names the new variables automatically
+- [x] `scripts/verify-rls.mjs` + `pnpm verify:rls` for real isolation checks
+- [x] Unit tests extended (39 total, six files)
+
+RLS verification evidence (`pnpm verify:rls`, 13/13 PASS):
+
+```text
+PASS  signup trigger created a profile for user A — id match: true
+PASS  signup trigger created a profile for user B — id match: true
+PASS  signup trigger copied the email into the profile — email match: true
+PASS  user A cannot SELECT user B's profile — rows=0
+PASS  user A sees exactly one profile row across the table — rows=1
+PASS  user A can UPDATE its own profile — full_name=User A
+PASS  user A cannot UPDATE user B's profile — rows=0
+PASS  user B's profile is unchanged after A's attempt — full_name=null
+PASS  user A cannot move its row to another owner — new row violates row-level security policy for table "profiles"
+PASS  authenticated INSERT is rejected (no INSERT policy/grant) — permission denied for table profiles
+PASS  user A cannot DELETE user B's profile — permission denied for table profiles
+PASS  user B's profile still exists after the delete attempt — row present
+PASS  anonymous client reads no profile rows — permission denied for table profiles
+```
+
+Local-only notes:
+
+- `supabase start` needs Docker. Studio is disabled because its container health check
+  timed out on this Windows host; enable it in `supabase/config.toml` if needed.
+- `pnpm verify:rls` is not part of `pnpm check` (it needs the local stack and creates
+  throwaway users), so CI in Step 1.4 must not run it unless a Supabase service container
+  is added.
+- No hosted project, no `supabase link`, no `db push`: production schema deployment stays
+  **PLANNED** and requires explicit approval.
+
+## Next steps (planned)
+
+- **Step 1.3 — Authentication**: Supabase Auth UI flows, session provider, protected
+  `/dashboard`, tenant scoping still enforced in the database.
 - **Step 1.4 — CI**: GitHub Actions running `pnpm check` and `pnpm test:e2e`.
+- **Later**: hosted Supabase project + `db push` approval gate, tenancy tables
+  (organizations, memberships, sites, domains), Edge Functions.
 
 Planned planes (control, build, serving) and their open questions are tracked in
 [docs/ARCHITECTURE.md](ARCHITECTURE.md).

@@ -17,12 +17,47 @@ export const ENV_VARIABLES = [
   'VITE_APP_ENV',
   'VITE_SITES_ROOT_DOMAIN',
   'VITE_DASHBOARD_URL',
+  'VITE_SUPABASE_URL',
+  'VITE_SUPABASE_ANON_KEY',
 ] as const;
 
 export type EnvVariable = (typeof ENV_VARIABLES)[number];
 
 /** At least two labels, lower-case, no leading/trailing hyphen, no dot at either end. */
 const BARE_HOSTNAME = /^(?!-)[a-z0-9-]{1,63}(?<!-)(\.(?!-)[a-z0-9-]{1,63}(?<!-))+$/;
+
+const BASE64URL = /^[A-Za-z0-9_-]+$/;
+
+/**
+ * Reads the `role` claim from a JWT without verifying it. We only need this to
+ * refuse a service_role key that was pasted into a public variable by mistake;
+ * it is not an authorization check (RLS is).
+ */
+function readJwtRole(token: string): string | null {
+  const parts = token.split('.');
+  const payload = parts[1];
+  if (parts.length !== 3 || payload === undefined || !BASE64URL.test(payload)) {
+    return null;
+  }
+
+  const base64 = payload.replace(/-/g, '+').replace(/_/g, '/');
+  const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, '=');
+
+  try {
+    const decoded: unknown = JSON.parse(globalThis.atob(padded));
+    if (typeof decoded === 'object' && decoded !== null && 'role' in decoded) {
+      const role = (decoded as { role?: unknown }).role;
+      return typeof role === 'string' ? role : null;
+    }
+  } catch {
+    return null;
+  }
+
+  return null;
+}
+
+export const SUPABASE_KEY_ERROR =
+  'must be the public anon/publishable key, never a secret or service_role key';
 
 export const envSchema = z
   .object({
@@ -41,12 +76,34 @@ export const envSchema = z
       protocol: /^https?$/,
       error: 'must be an absolute http(s) URL',
     }),
+    VITE_SUPABASE_URL: z.url({
+      protocol: /^https?$/,
+      error: 'must be an absolute http(s) URL',
+    }),
+    VITE_SUPABASE_ANON_KEY: z
+      .string()
+      .trim()
+      .min(1, 'is required')
+      // New-format secret keys are recognisable by prefix.
+      .refine((key) => !key.startsWith('sb_secret_'), { message: SUPABASE_KEY_ERROR })
+      // Legacy JWTs carry their role in the payload.
+      .refine((key) => readJwtRole(key) !== 'service_role', { message: SUPABASE_KEY_ERROR }),
   })
   .superRefine((value, ctx) => {
-    if (value.VITE_APP_ENV === 'production' && !value.VITE_DASHBOARD_URL.startsWith('https://')) {
+    if (value.VITE_APP_ENV !== 'production') return;
+
+    if (!value.VITE_DASHBOARD_URL.startsWith('https://')) {
       ctx.addIssue({
         code: 'custom',
         path: ['VITE_DASHBOARD_URL'],
+        message: 'must use https because VITE_APP_ENV is "production"',
+      });
+    }
+
+    if (!value.VITE_SUPABASE_URL.startsWith('https://')) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['VITE_SUPABASE_URL'],
         message: 'must use https because VITE_APP_ENV is "production"',
       });
     }
@@ -58,6 +115,10 @@ export interface AppConfig {
   readonly sitesRootDomain: string;
   /** Canonical origin of this dashboard (may differ from the customer-site domain). */
   readonly dashboardUrl: string;
+  /** Control-plane Supabase project URL (public). */
+  readonly supabaseUrl: string;
+  /** Public anon/publishable key. RLS, not this key, protects the data. */
+  readonly supabaseAnonKey: string;
 }
 
 export interface EnvIssue {
@@ -110,6 +171,8 @@ export function readEnv(source: Readonly<Record<string, unknown>>): EnvResult {
     environment: parsed.data.VITE_APP_ENV,
     sitesRootDomain: parsed.data.VITE_SITES_ROOT_DOMAIN,
     dashboardUrl: parsed.data.VITE_DASHBOARD_URL,
+    supabaseUrl: parsed.data.VITE_SUPABASE_URL,
+    supabaseAnonKey: parsed.data.VITE_SUPABASE_ANON_KEY,
   });
 
   return { ok: true, config };
