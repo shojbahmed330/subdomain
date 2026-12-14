@@ -1,0 +1,573 @@
+# Project Report — Subdomain (livocal.app)
+
+**Date:** 2026-12-15
+**Repository:** `https://github.com/shojbahmed330/subdomain` (branch `main`)
+**Latest commit at time of writing:** `345e254` — _feat(dashboard): integrate active organization context across shell and overview_
+**CI status on that commit:** green — run [49396899960](https://github.com/shojbahmed330/subdomain/actions/runs/49396899960)
+
+This document is the consolidated record of everything built so far: Phase 1
+(Foundation, Steps 1.1–1.4) and Phase 2 (Tenancy, Steps 2.1–2.3). For forward-looking
+plans see [ARCHITECTURE.md](ARCHITECTURE.md); for per-step notes see
+[PROGRESS.md](PROGRESS.md); for working rules see [AGENTS.md](../AGENTS.md).
+
+---
+
+## 1. Current status at a glance
+
+| Area                                                                                               | Status                                    |
+| -------------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| Phase 1 — Step 1.1 app foundation                                                                  | **Done**                                  |
+| Phase 1 — Step 1.1b publish/safety audit                                                           | **Done**                                  |
+| Phase 1 — Step 1.2 Supabase control plane (`profiles` + RLS + typed client)                        | **Done**                                  |
+| Phase 1 — Step 1.3 Authentication (sign-up/in/out, reset, protected dashboard)                     | **Done**                                  |
+| Phase 1 — Step 1.4 GitHub Actions CI                                                               | **Done**                                  |
+| Phase 2 — Step 2.1 Tenancy schema, RLS, RBAC triggers                                              | **Done**                                  |
+| Phase 2 — Step 2.2 Organization switcher, team UI, invitations, `accept_invitation` RPC            | **Done**                                  |
+| Phase 2 — Step 2.3 Dashboard shell org context, organization-scoped overview, permission-aware nav | **Done**                                  |
+| Phase 2 — Step 2.4 Plan limits and audit log                                                       | **Not started** (brief pending)           |
+| Hosted Supabase project / production deploy                                                        | **Not started** (needs explicit approval) |
+| Build plane (Cloudflare containers/queues/R2) and serving plane (Workers/KV/custom domains)        | **Not started** (planned)                 |
+
+**Latest verification snapshot (local + CI):**
+
+- `pnpm install --frozen-lockfile` — exit 0
+- `pnpm check` — typecheck, ESLint (`--max-warnings 0`), Prettier check, Vitest
+  **20 files / 193 tests passed**, production build succeeded
+- `pnpm test:e2e` — **26 Playwright tests passed**, 0 skipped
+- `pnpm verify:rls` — **13/13** profile RLS checks passed
+- `pnpm verify:tenancy` — **66/66** tenancy RLS/RBAC/invitation checks passed
+- GitHub Actions `ci` job — **success** (2m19s), including db reset, e2e, RLS and tenancy
+  verification against a local Supabase stack provisioned on the runner
+
+---
+
+## 2. Product and architecture
+
+**Subdomain** is a multi-tenant SaaS for publishing customer websites on their own
+subdomains (`<handle>.<sites-root-domain>`, planned `livocal.app`). Customers will upload
+or connect a site and publish it; later phases add custom domains, DNS, GitHub deploys
+and billing.
+
+**Hard constraints used throughout:**
+
+1. Customer code never runs in the application backend or Edge Functions.
+2. Tenant isolation and authorization live in Postgres RLS and database triggers, never
+   only in UI checks.
+3. Every `VITE_*` value is public browser configuration; secrets never reach the client.
+4. No fake data, mock counts, charts or simulated success states anywhere in the UI.
+
+**Planes (see [ARCHITECTURE.md](ARCHITECTURE.md) for detail):**
+
+| Plane         | Responsibility                                        | Technology                                                                                        | Status                                                                                                       |
+| ------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Dashboard SPA | Operator UI, auth pages, organization/team management | React, Vite, TypeScript, Tailwind CSS, React Router, TanStack Query, React Hook Form, Zod, Lucide | **BUILT** (shell, auth, tenancy UI)                                                                          |
+| Control plane | Tenancy, auth, metadata, RLS, RBAC                    | Supabase local (Postgres, Auth, PostgREST)                                                        | **BUILT** for profiles, organizations, memberships, invitations, platform admins; hosted project **PLANNED** |
+| Build plane   | Pull/build customer sites in isolation                | Cloudflare Workers/Containers/Queues/R2                                                           | **PLANNED**                                                                                                  |
+| Serving plane | Serve published sites on subdomains/custom domains    | Cloudflare Workers/R2/KV                                                                          | **PLANNED**                                                                                                  |
+| CI            | Lint, typecheck, tests, build, e2e, RLS               | GitHub Actions + Docker local Supabase                                                            | **BUILT**                                                                                                    |
+
+**Stack versions (exact pins in `package.json` / lockfile):**
+
+- Runtime: Node `24.15.0` (`.nvmrc`, `engines`), pnpm `12.27.0` (`packageManager`)
+- App: React `19.3.1`, React DOM `19.3.1`, Vite `8.4.2`, TypeScript `5.9.3`,
+  Tailwind CSS `4.3.5` (`@tailwindcss/vite`), React Router `8.5.4`,
+  TanStack Query `5.108.7`, React Hook Form `7.93.0`, `@hookform/resolvers` `7.0.16`,
+  Zod `4.6.7`, `@supabase/supabase-js` `2.120.0`, `lucide-react` `1.91.0`
+- Tooling: ESLint `10.17.0` + typescript-eslint `8.75.0`, Prettier `3.10.2`,
+  Vitest `5.1.2`, jsdom `31.3.0`, Testing Library (react/dom/jest-dom/user-event),
+  Playwright `1.66.0`, Supabase CLI `3.6.0` (devDependency)
+
+---
+
+## 3. Repository map
+
+```text
+.github/workflows/ci.yml      GitHub Actions pipeline
+docs/                         ARCHITECTURE.md, PROGRESS.md, REPORT.md, supabase notes
+public/favicon.svg
+scripts/
+  verify-rls.mjs              profiles RLS proof (13 checks)
+  verify-tenancy-rls.mjs      tenancy RLS/RBAC/invitation proof (66 checks)
+src/
+  app/                        App, RootLayout, router, providers, query-client, config context
+  components/                 ErrorBoundary, ui/ (Alert, Badge, Button, TextField, button-styles)
+  config/                     env.ts (Zod-validated frozen config), app.ts (constants)
+  features/
+    auth/                     AuthProvider, ProtectedRoute, api.ts, schemas.ts, auth pages, callback
+    dashboard/                DashboardLayout, MobileNavDrawer, DashboardNav, navigation, Overview, Account
+    errors/                   NotFoundPage, RouteErrorPage, ConfigErrorScreen
+    landing/                  LandingPage
+    organizations/            OrganizationProvider, switcher, ActiveOrganizationSummary,
+                              TeamPage, InvitationPage, api.ts, schemas.ts
+    profile/                  typed profile data-access helpers (no UI yet)
+  lib/                        cn helper, supabase/client.ts (typed lazy singleton)
+  routes/paths.ts             route constants + invitationPath helper
+  styles/globals.css          Tailwind v4 entry + design tokens (dark-first)
+  types/database.ts           generated from local Supabase schema (committed)
+supabase/
+  config.toml                 local stack (ports 54421/54422, Mailpit 54424, auth redirects)
+  migrations/                 three SQL migrations (profiles, tenancy, accept_invitation RPC)
+  README.md                   local Supabase notes and rules
+tests/
+  unit/                       Vitest + React Testing Library (20 files, 193 tests)
+  e2e/                        Playwright (6 spec files, 26 tests) + support helpers
+```
+
+**Scripts (`package.json`):**
+
+| Script                                                   | Purpose                                                           |
+| -------------------------------------------------------- | ----------------------------------------------------------------- |
+| `dev` / `build` / `preview`                              | Vite dev server (port 5173), production build to `dist/`, preview |
+| `typecheck` / `lint` / `format` / `format:check`         | `tsc --noEmit`, ESLint `--max-warnings 0`, Prettier               |
+| `test` / `test:watch` / `test:e2e`                       | Vitest, Vitest watch, Playwright (needs local Supabase running)   |
+| `supabase:start` / `stop` / `status` / `reset` / `types` | Local Supabase stack management and type generation               |
+| `verify:rls` / `verify:tenancy`                          | RLS/RBAC verification scripts against the local stack             |
+| `check`                                                  | `typecheck && lint && format:check && test && build`              |
+
+---
+
+## 4. Configuration and environment variables
+
+`src/config/env.ts` is the single module allowed to read `import.meta.env` (enforced by
+an ESLint `no-restricted-syntax` rule). It validates five public variables with Zod and
+exports a frozen `AppConfig`; failures render `ConfigErrorScreen` naming the variables and
+the rule (never the values).
+
+| Variable                 | Rule                                                                                             |
+| ------------------------ | ------------------------------------------------------------------------------------------------ |
+| `VITE_APP_ENV`           | `development` \| `staging` \| `production`                                                       |
+| `VITE_SITES_ROOT_DOMAIN` | bare lowercase hostname, at least two labels (no scheme/port/path/trailing dot)                  |
+| `VITE_DASHBOARD_URL`     | absolute `http(s)` URL; https required when `VITE_APP_ENV=production`                            |
+| `VITE_SUPABASE_URL`      | absolute `http(s)` URL; https required in production                                             |
+| `VITE_SUPABASE_ANON_KEY` | non-empty public anon/publishable key; rejects legacy `service_role` JWTs and `sb_secret_*` keys |
+
+- `.env*` is git-ignored except `.env.example` (placeholders only).
+- Local Supabase runs on non-default ports (`54421` API, `54422` DB, `54424` Mailpit) to
+  avoid colliding with other local Supabase stacks; `config.toml` sets the auth redirect
+  allow-list (`localhost:5173`, `127.0.0.1:5173`, `127.0.0.1:4173`), disables email
+  confirmation locally, and raises local auth rate limits for repeated test runs.
+
+---
+
+## 5. Work completed, step by step
+
+### Step 1.1 — Application foundation
+
+- Vite + React 19 + TypeScript SPA managed with pnpm; Node pinned in `.nvmrc` and
+  `engines`; `packageManager: pnpm@12.27.0`.
+- Strict TypeScript (`strict`, `noUncheckedIndexedAccess`, `noImplicitOverride`,
+  `noUnusedLocals/Parameters`, `noFallthroughCasesInSwitch`, `verbatimModuleSyntax`),
+  `@/*` alias to `src/`.
+- Folder structure: `src/app`, `src/features`, `src/components/ui`, `src/lib`,
+  `src/config`, `src/routes`, `tests/unit`, `tests/e2e`.
+- React Router: public landing `/`, dashboard layout `/dashboard`, 404 `*`, router
+  `errorElement`; global `ErrorBoundary` with "Try again" + home link.
+- TanStack Query provider with documented defaults (`staleTime` 30s, `gcTime` 5min,
+  one retry for queries, no retry for mutations, no focus refetch).
+- React Hook Form + Zod installed; Zod initially used only for environment validation.
+- Dark-first CSS-variable design tokens mapped into Tailwind v4 theme tokens; restrained
+  glassmorphism; visible focus; skip link; reduced-motion support; mobile-first from 360px.
+- Dashboard shell with desktop sidebar and keyboard-accessible mobile drawer (focus trap,
+  Escape to close, focus restore); unbuilt nav items disabled with "Coming soon" badges.
+- Tests: env schema, routing/404, error boundary, config error screen, mobile drawer;
+  Playwright landing/dashboard/404 including 360px overflow checks.
+- Docs: README, `docs/ARCHITECTURE.md`, `docs/PROGRESS.md`.
+
+### Step 1.1b — Public-repo safety audit and first push
+
+- Audited git history: only `.env.example` tracked, no secrets/keys/private-key material,
+  no local machine paths or cross-project references in tracked files.
+- Added `AGENTS.md` (standing rules: check → e2e → commit → push; no force push; no
+  secrets; reports include pushed SHA) and replaced a test fixture named like a
+  credential with a neutral placeholder.
+- Initialised the local repository, created remote `origin`
+  (`https://github.com/shojbahmed330/subdomain.git`) and pushed `main`.
+
+### Step 1.2 — Supabase control-plane foundation
+
+- `supabase/config.toml` for local development (Studio disabled due to flaky Windows
+  health check; Storage/Realtime/Analytics/Edge Runtime disabled; services: Postgres,
+  Auth, PostgREST, Mailpit).
+- Migration `20261214120000_create_profiles.sql`:
+  - `public.profiles` 1:1 with `auth.users` (cascade delete), table/column comments,
+    `set_updated_at()` BEFORE UPDATE trigger.
+  - `handle_new_user()` `security definer` trigger creating the profile row
+    (`on conflict do nothing`), execute revoked from `public`/`anon`/`authenticated`.
+  - RLS enabled; policies `profiles_select_own` and `profiles_update_own`
+    (`using (auth.uid() = id)`, UPDATE also `with check`); no INSERT/DELETE policy;
+    explicit `revoke`/`grant` (authenticated SELECT/UPDATE only, anon nothing).
+- Generated `src/types/database.ts` committed; regeneration documented (`pnpm supabase:types`).
+- Typed browser client `src/lib/supabase/client.ts`: lazy memoised
+  `SupabaseClient<Database>`, public anon key only, explicit warning that service_role
+  belongs server-side; `src/features/profile/api.ts` typed helpers + query options.
+- Environment validation extended with `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`
+  (including rejection of `service_role` JWT payload and `sb_secret_*` prefix).
+- `scripts/verify-rls.mjs` + `pnpm verify:rls`: 13 checks against the real local stack
+  (trigger-created rows, cross-user SELECT/UPDATE/DELETE/INSERT rejection, ownership
+  transfer blocked, anonymous access denied).
+- Unit tests extended (39 at that point).
+
+### Step 1.3 — Authentication
+
+- `src/features/auth/api.ts` — the only module calling `supabase.auth`: `signUp`
+  (emailRedirectTo from `VITE_DASHBOARD_URL`), `signIn`, `signOut`, `resetPassword`
+  (redirect to `/auth/callback?next=/reset-password`), `updatePassword`, `getSession`,
+  `onAuthStateChange`, `exchangeCodeForSession`; all errors mapped to static messages.
+- Zod schemas (`signInSchema`, `signUpSchema`, `resetPasswordSchema`,
+  `updatePasswordSchema`) used with React Hook Form + `zodResolver`.
+- `AuthProvider` (inside `QueryClientProvider`, outside the router) loads the session,
+  subscribes to auth changes, exposes `user`, `session`, `isLoading`, `signIn`, `signUp`,
+  `signOut`, `resetPassword`; session kept in memory only, never logged.
+- `ProtectedRoute` wrapping `/dashboard`: loading state, redirect to `/login` with
+  `location.state.from` preserved, renders children for signed-in users.
+- Pages: `/login`, `/signup` (check-your-email branch when confirmation required),
+  `/forgot-password` (generic confirmation, no account enumeration), `/reset-password`
+  (requires recovery session, else redirects to `/forgot-password`), `/auth/callback`
+  (PKCE code exchange, validated safe `next`).
+- Dashboard account block (`DashboardAccount`) shows signed-in email and sign-out
+  (clears session, full navigation to `/`); landing page gained Sign in / Get started.
+- Supabase redirect allow-list and local Mailpit configured; local email confirmation
+  stayed disabled so e2e sign-up signs in immediately.
+- Tests: auth schemas, API error mapping, AuthProvider, ProtectedRoute, auth pages,
+  redirect safety, mobile drawer; Playwright `auth.spec.ts` with real local Supabase
+  (sign-up creates profile via trigger, sign-in/wrong password/sign-out, forgot password,
+  reset guard, callback errors, 360px flows). Result: 39 → 106 unit tests, 19 e2e tests.
+
+### Step 1.4 — CI pipeline
+
+- `.github/workflows/ci.yml`: triggers on push to `main` and `pull_request` targeting
+  `main`; `permissions: contents: read`; concurrency per ref with cancel-in-progress;
+  single sequential `ci` job (30-minute timeout) so the local Supabase stack starts once.
+- Steps: checkout → `pnpm/action-setup@v4` (`12.27.0`) → `actions/setup-node@v4`
+  (`node-version-file: .nvmrc`, `cache: pnpm`) → `pnpm install --frozen-lockfile` →
+  `pnpm check` → `supabase/setup-cli@v1` (`3.6.0`) → `supabase start` (10-min timeout,
+  output captured and printed only on failure, REST health poll on port 54421) →
+  `supabase db reset --no-seed` → `playwright install --with-deps chromium` →
+  `pnpm test:e2e` → `pnpm verify:rls` → `pnpm verify:tenancy` → upload
+  `playwright-report/` + `test-results/` on failure (14-day retention) →
+  `supabase stop --no-backup` whenever the stack was started.
+- No secrets referenced; safe for fork PRs (`pull_request`, never `pull_request_target`).
+- Branch protection is documented as a manual one-time GitHub setting (require `ci`).
+- Verified green runs: `49364110778` (workflow addition), `49364707418` (docs update).
+
+### Step 2.1 — Tenancy schema, RLS and RBAC
+
+Migration `20261215090000_create_tenancy.sql` (profiles migration untouched):
+
+- Tables (all commented, RLS enabled, explicit grants):
+  - `organizations`: `id`, `name`, `slug` (unique, URL-safe CHECK), `is_personal`,
+    timestamps (`set_updated_at` trigger).
+  - `organization_members`: unique `(organization_id, user_id)`, role CHECK
+    `('owner','admin','member')`, indexes on both FKs, `set_updated_at` trigger.
+  - `invitations`: role CHECK `('admin','member')`, 64-char hex `token` from
+    `extensions.gen_random_bytes(32)`, `expires_at` default `now() + 7 days`,
+    partial unique index on `(organization_id, lower(email)) where accepted_at is null`,
+    index on `lower(email)`.
+  - `platform_admins`: `user_id` PK, `granted_at`; privileges revoked from
+    `public`/`anon`/`authenticated`; RLS enabled with no policies.
+- Helper functions `is_org_member(uuid)` and `is_org_admin(uuid)`: SQL, stable,
+  security definer, `search_path = ''`, execute only for `authenticated`; used by
+  policies to avoid recursive self-reference on `organization_members`.
+- Signup trigger `handle_new_user()` extended: profile row (unchanged) plus idempotent
+  personal organization (`ensure_personal_organization`): name from full name / email
+  local part / "Personal", slug = slugified base + first 8 hex of user id, retried with
+  random suffix on slug conflicts, owner membership `on conflict do nothing`; failures are
+  caught and logged via `RAISE WARNING` so signup still succeeds.
+- `handle_new_organization()` AFTER INSERT trigger: creator of a team organization becomes
+  owner.
+- `enforce_organization_members_integrity` trigger: only owners grant/change/remove
+  ownership roles; membership identity columns immutable; last owner cannot be demoted or
+  removed (cascades from `organizations`/`auth.users` allowed); trusted SQL/service_role
+  sessions keep the last-owner invariant but bypass actor checks.
+- `enforce_invitation_update` trigger: invitee updates restricted to `accepted_at`
+  (prevents role self-upgrade while accepting); admins may update/revoke.
+- Policies: organizations SELECT member / INSERT authenticated with
+  `is_personal = false` / UPDATE owner-or-admin / no DELETE; organization_members SELECT
+  same-org member / INSERT, UPDATE, DELETE owner-or-admin; invitations SELECT
+  admin-or-email-match, INSERT admin with `invited_by = auth.uid()`, UPDATE admin or
+  pending invitee with check.
+- `scripts/verify-tenancy-rls.mjs` + `pnpm verify:tenancy` (51 checks at this step);
+  CI step added after `verify:rls`. Unit tests unchanged (106). Known gap left at the time:
+  accepting an invitation only stamped `accepted_at`.
+
+### Step 2.2 — Organization/team UI, API layer and invitation acceptance
+
+Migration `20261215120000_add_accept_invitation_rpc.sql`:
+
+- `public.accept_invitation(p_token text) returns uuid`: security definer,
+  `search_path = ''`, execute only for `authenticated`. Looks up invitation by token,
+  raises distinct errors for not found / already accepted / expired / email mismatch
+  (email from the caller's JWT, never client input), inserts `organization_members`
+  (`on conflict do nothing`), stamps `accepted_at`, returns organization id.
+- `public.get_invitation_preview(p_token text)`: stable security definer, granted to
+  `anon, authenticated`; returns limited token-scoped details (organization name, role,
+  inviter email, expiry/`is_expired`, `accepted_at`, `is_member`) for the public invitation
+  page; never returns invitee email or tokens.
+- `public.list_organization_members(p_org_id uuid)`: member-only RPC returning member
+  profile email/full_name + role (profiles RLS still exposes only own profile).
+- New `invitations` DELETE policy + grant for owners/admins (used by revoke).
+- Fixed `ensure_personal_organization` slug bug: base is now trimmed after truncation so
+  email local parts whose 25th character is `-` no longer create `--` slugs that failed
+  the slug CHECK and skipped personal organization creation (signup warning logged,
+  signup still succeeded).
+
+Frontend:
+
+- `src/features/organizations/api.ts`: `listMyOrganizations`, `getOrganization`,
+  `createOrganization` (URL-safe slug with random suffix, retry on `23505`, INSERT without
+  RETURNING then SELECT because the owner trigger runs after), `listMembers`,
+  `updateMemberRole`, `removeMember`, `createInvitation` (returns row incl. token once),
+  `listInvitations` (never selects tokens), `revokeInvitation`, `acceptInvitation`,
+  `getInvitationPreview`, `buildInvitationUrl`; typed `{ ok, data } | { ok, error }`
+  results with mapped user-facing errors; TanStack Query options helpers.
+- `schemas.ts`: `createOrganizationSchema`, `inviteMemberSchema`, `updateRoleSchema`.
+- `OrganizationProvider` mounted in `AppProviders` inside `AuthProvider`; loads
+  memberships when signed in, falls back stored id → personal org → first org, exposes
+  `switchOrganization` / `refreshOrganizations`; active id persisted in localStorage.
+- `OrganizationSwitcher`: sidebar + mobile drawer disclosure popover with role badges,
+  Escape/focus handling, inline "Create organization" form with error display.
+- `TeamPage` (`/dashboard/team`): organization name, viewer role, members with role
+  badges and RBAC-aware controls — owners get full member/admin/owner roles + remove (last
+  owner controls disabled), admins get member/admin roles + remove only on non-owner rows
+  and no owner controls, members get read-only list + "Only admins can invite members";
+  invite form shows the invite link from `VITE_DASHBOARD_URL` with copy button; pending
+  invitations list with revoke.
+- `InvitationPage` (`/invitations/:token`, public): token in path, details for anonymous
+  visitors, "Sign in to accept" / "Create account" preserving the invitation path in
+  `location.state.from`; authenticated pending users accept via RPC → refresh → switch →
+  `/dashboard`; already-member state with "Open organization"; accepted / expired /
+  unavailable states with dashboard link.
+- `SignupPage` now honours `location.state.from` like `LoginPage`; nav gained enabled
+  **Team** link; overview showed active org + role.
+- Unit tests: schemas, API/error mapping, provider, switcher, team page, invitation page
+  (`tests/unit/organizations/`), reaching **193 unit tests** together with Step 2.3;
+  `verify:tenancy` extended by 15 checks (66 total); Playwright `team.spec.ts` added
+  (full invite → accept flow with two users + membership row assertion, owner/admin/member
+  RBAC views, promote member) reaching **23 e2e tests**.
+
+### Step 2.3 — Dashboard shell context and permission-aware UI
+
+No database changes.
+
+- `ActiveOrganizationSummary` under the switcher in the desktop sidebar and mobile drawer:
+  active organization name + "Your role" badge; neutral "Loading organization…"
+  placeholder; retryable error alert; zero-organization note (no invented organizations).
+- `OrganizationProvider` changes: active id persisted under per-user key
+  `livocal:active-org-id:<userId>`; legacy unscoped `livocal:active-org-id` removed on
+  load; `switchOrganization(orgId)` returns boolean and on unknown id records a mapped
+  error (`That organization is no longer available for your account. Try refreshing.`)
+  while keeping the previous active organization; successful switch clears the error and
+  drops cached organization-scoped queries (`['organizations', ...]`).
+- `DashboardOverview` rewritten as organization-scoped: active organization name + viewer
+  role, clearly marked static placeholder ("Placeholder — no workspace data exists yet.",
+  "Nothing on this page is simulated data."), shortcut link "Manage members" to
+  `/dashboard/team`, and disabled "Coming soon" rows for Sites/Domains/Deploys/Billing.
+  Removed the earlier "Active configuration" and phase-note blocks; no counts or metrics.
+- `TeamPage` split into a route wrapper (loading / error + retry / zero-organization
+  states) and `TeamContent` keyed by organization id so local state (errors, created
+  invite link, form) resets when switching organizations.
+- `OrganizationSwitcher` shows "No organizations yet." when the list is empty; create form
+  remains available.
+- Permission-aware navigation: Overview and Team are live links for all roles (Team page
+  is read-only for members); disabled items stay inert; the shell renders no admin-only
+  controls.
+- Tests: new `tests/unit/dashboard/DashboardOverview.test.tsx`,
+  `tests/unit/dashboard/DashboardLayout.test.tsx`; expanded provider/switcher/team tests
+  (per-user storage, legacy key removal, switch failure, cache clearing, stateful switcher
+  update, zero-org/loading/error states) → **20 files / 193 unit tests**.
+- New Playwright `tests/e2e/dashboard-context.spec.ts`: personal org name + owner role in
+  shell/overview; create second org via switcher, verify shell/overview update, reload
+  persistence (per-user), switch back; already-member invitation "Open organization" lands
+  on `/dashboard` with the joined org active. Total e2e: **26 tests**.
+- Green CI run on the pushed commit: `49396899960`.
+
+---
+
+## 6. Database summary (control plane)
+
+**Migrations (in order):**
+
+1. `supabase/migrations/20261214120000_create_profiles.sql` — `profiles` + triggers + RLS.
+2. `supabase/migrations/20261215090000_create_tenancy.sql` — tenancy tables, helpers,
+   RBAC triggers, RLS, personal-organization provisioning.
+3. `supabase/migrations/20261215120000_add_accept_invitation_rpc.sql` — invitation
+   acceptance/preview RPCs, member-list RPC, invitation delete policy, slug fix.
+
+All migrations are idempotent (`if not exists`, `create or replace`, `drop … if exists`)
+and replayed from scratch in CI with `supabase db reset --no-seed`.
+
+**Tables / grants:**
+
+| Table                  | RLS                                                                                                                  | authenticated privileges                | Notes                                                                                                             |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------- | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `profiles`             | SELECT/UPDATE own row (`auth.uid() = id`)                                                                            | SELECT, UPDATE                          | No INSERT/DELETE policies; created by signup trigger, cascades from `auth.users`                                  |
+| `organizations`        | SELECT member, INSERT authenticated (`is_personal = false`), UPDATE owner/admin, no DELETE                           | SELECT, INSERT, UPDATE                  | Creator becomes owner via AFTER INSERT trigger; `INSERT ... RETURNING` fails SELECT policy, so insert then select |
+| `organization_members` | SELECT same-org member, INSERT/UPDATE/DELETE owner/admin + integrity trigger                                         | SELECT, INSERT, UPDATE, DELETE          | RBAC + last-owner protection enforced by trigger                                                                  |
+| `invitations`          | SELECT admin or email match, INSERT admin (`invited_by = auth.uid()`), UPDATE admin or pending invitee, DELETE admin | SELECT, INSERT, UPDATE, DELETE          | Partial unique index for pending invites; invitee update trigger freezes other columns                            |
+| `platform_admins`      | RLS enabled, **no policies**                                                                                         | none (privileges revoked; anon revoked) | Service role/postgres only                                                                                        |
+
+**SQL functions:** `set_updated_at`, `handle_new_user`, `ensure_personal_organization`,
+`handle_new_organization`, `enforce_organization_members_integrity`,
+`enforce_invitation_update`, `is_org_member`, `is_org_admin`, `accept_invitation`,
+`get_invitation_preview`, `list_organization_members` — all trigger/security-definer
+functions use `search_path = ''`; execute is revoked from `public`/`anon` unless explicitly
+needed (`is_org_*` for `authenticated`; preview for `anon, authenticated`; accept/member
+list for `authenticated` only).
+
+**Verification scripts:**
+
+- `scripts/verify-rls.mjs` (13 checks): profile isolation, trigger-created rows, blocked
+  cross-user SELECT/UPDATE/DELETE/INSERT, blocked ownership transfer, anonymous denial.
+- `scripts/verify-tenancy-rls.mjs` (66 checks): personal org creation/idempotency, cross-
+  tenant isolation, team org creation/owner trigger, member/admin/owner RBAC, last-owner
+  protection, invitation rules (token format, pending uniqueness, `invited_by` spoofing,
+  email-match visibility, invitee accept restrictions), platform_admins
+  unreachable, `accept_invitation` happy path + wrong email / invalid token / expired /
+  already-accepted rejections + membership row creation, `get_invitation_preview`
+  (details for token, empty for unknown token, `is_member` after accept),
+  `list_organization_members` (member allowed, non-member rejected).
+
+---
+
+## 7. Application routes and providers
+
+**Routes:**
+
+| Path                  | Access                    | Purpose                                                                  |
+| --------------------- | ------------------------- | ------------------------------------------------------------------------ |
+| `/`                   | Public                    | Landing page with Sign in / Get started, roadmap, warnings               |
+| `/login`              | Public                    | Email/password sign-in; honours `state.from`                             |
+| `/signup`             | Public                    | Email/password/confirm sign-up; honours `state.from`                     |
+| `/forgot-password`    | Public                    | Reset request with generic confirmation                                  |
+| `/reset-password`     | Public + recovery session | Choose new password; redirects to `/forgot-password` without session     |
+| `/auth/callback`      | Public                    | PKCE code exchange; safe `next` redirect                                 |
+| `/invitations/:token` | Public                    | Invitation details, sign-in/up prompt, accept or "Open organization"     |
+| `/dashboard`          | Protected                 | Overview: active org name/role, placeholder, shortcuts, coming-soon list |
+| `/dashboard/team`     | Protected                 | Members, roles, invitations (RBAC-aware)                                 |
+| `*`                   | Public                    | 404 page                                                                 |
+
+**Provider tree:** `ErrorBoundary` → `AppConfigProvider` → `AppProviders`
+(`QueryClientProvider` → `AuthProvider` → `OrganizationProvider`) → `RouterProvider`.
+`OrganizationProvider` fetches only when authenticated.
+
+**State & caching rules:** auth session in memory (supabase-js persistence);
+active organization id only in user-scoped localStorage; organization-scoped TanStack
+Query keys are `['organizations', orgId, 'members'|'invitations']` (plus
+`['invitations','preview',token]`); switching organization clears `['organizations', ...]`
+cache entries; mutations invalidate the affected org queries and refresh organizations.
+
+---
+
+## 8. Security posture (as implemented)
+
+- No secrets or `.env` files committed; only `.env.example` with placeholders.
+- `VITE_*` values are public and Zod-validated; `service_role`/`sb_secret_*` keys are
+  rejected before startup with static messages; the client uses only the anon/publishable
+  key; no service_role usage anywhere in the app, scripts, or CI.
+- Tenant isolation enforced by Postgres RLS and triggers/RPCs, verified by
+  `pnpm verify:rls` and `pnpm verify:tenancy` locally and in CI.
+- All Supabase Auth calls go through `src/features/auth/api.ts`; all
+  organization/member/invitation calls go through `src/features/organizations/api.ts`;
+  components never call `supabase.auth`, `supabase.from`, or `supabase.rpc` directly.
+- Raw Supabase/trigger error messages are mapped to static user-facing strings; error
+  screens never echo supplied values.
+- Invitation tokens are 64-char hex random values passed as path segments
+  (`/invitations/:token`), never logged, never placed in query strings; analytics must
+  exclude `/invitations/*`.
+- Sign-out clears the session and performs a full navigation; active organization selection
+  is stored per user id.
+- No `dangerouslySetInnerHTML`; no skipped tests; no `eslint-disable`/`@ts-ignore` hacks.
+
+---
+
+## 9. Testing and CI details
+
+- **Unit/integration (Vitest + React Testing Library, jsdom):** 20 files / 193 tests — env
+  schema, routing, error boundary, config error screen, mobile drawer, auth schemas/API/
+  provider/guards/pages/redirects, organizations schemas/API/error mapping/provider/
+  switcher/team page/invitation page, dashboard overview/shell.
+- **E2E (Playwright, Chromium, real local Supabase):** 26 tests across `landing`,
+  `dashboard` (desktop + 360px mobile keyboard drawer and overflow), `not-found`,
+  `auth` (sign-up/sign-in/wrong password/sign-out/forgot/reset guard/callback/360px),
+  `team` (create org/invite/accept with two users + membership assertion, owner/admin/
+  member RBAC, promote member), `dashboard-context` (personal org/role, switcher create +
+  switch + reload persistence, already-member "Open organization").
+- **Local prerequisites:** Docker + `pnpm supabase:start` before `pnpm test:e2e`,
+  `pnpm verify:rls`, `pnpm verify:tenancy`; Playwright browsers installed once via
+  `pnpm exec playwright install chromium`.
+- **CI (`.github/workflows/ci.yml`):** push/PR to `main`, single sequential `ci` job;
+  frozen install, `pnpm check`, pinned Supabase CLI `3.6.0`, local stack + health poll,
+  `db reset --no-seed`, Chromium install, `pnpm test:e2e`, `pnpm verify:rls`,
+  `pnpm verify:tenancy`; failure artifact upload; always stop Supabase; no secrets; safe
+  for fork PRs.
+- **CI runs successfully verified:** `49364110778`, `49364707418`, `49378841980`,
+  `49388269880`, `49396899960` — all conclusion **success** on their respective commits.
+
+---
+
+## 10. Commit history
+
+| Commit    | Date       | Message                                                                                  |
+| --------- | ---------- | ---------------------------------------------------------------------------------------- |
+| `c5566ca` | 2026-12-14 | feat: phase 1 step 1.1 application foundation                                            |
+| `cba4616` | 2026-12-14 | docs: record step 1.1 verification evidence and normalise line endings                   |
+| `6aade36` | 2026-12-14 | refactor: resolve home route from path constants                                         |
+| `544f52c` | 2026-12-14 | chore: add agent operating rules and de-risk public test fixture                         |
+| `1d84032` | 2026-12-14 | fix: remove local path from agent rules                                                  |
+| `ffc6c77` | 2026-12-14 | feat(control-plane): add supabase profiles schema, rls, generated types and typed client |
+| `261cc22` | 2026-12-15 | feat(auth): add supabase auth flows and protect the dashboard                            |
+| `2bddc9e` | 2026-12-15 | ci: add github actions pipeline with local supabase e2e and rls checks                   |
+| `9def547` | 2026-12-15 | docs: record green ci run for step 1.4                                                   |
+| `480ed26` | 2026-12-15 | feat(tenancy): add organizations, memberships, invitations and rbac with rls             |
+| `e5bacc3` | 2026-12-15 | feat(organizations): add org switcher, team management and invitation acceptance         |
+| `345e254` | 2026-12-15 | feat(dashboard): integrate active organization context across shell and overview         |
+
+---
+
+## 11. Known issues, open questions and deferred work
+
+- **Step 2.4 (plan limits + audit log) is not started** — needs its brief/design.
+- **Hosted Supabase project** has not been created or linked; no `db push`. Production
+  requires applying the three migrations, configuring hosted Auth Site URL / redirect URLs
+  (dashboard origin `/**`, at least `/auth/callback`), and email templates under an
+  explicit approval gate.
+- **Invitation acceptance** marks `accepted_at` and creates the membership via RPC; an
+  already-member visitor gets the "already a member" state. Deleting a user leaves an
+  orphaned personal organization (account-deletion flow is future work). Organization
+  deletion is service_role/cascade only.
+- **Invitation preview** reveals organization name and inviter email to anyone holding the
+  256-bit token (intentional for public invite links).
+- **Switch-organization failure** is only reachable from a stale in-memory organization
+  list; the provider shows a mapped error with retry and keeps the previous selection.
+- **Password-reset link click-through** (email → Mailpit → callback → new password) is not
+  automated in e2e; Mailpit runs locally on port 54424 for manual checks.
+- **Bundle size advisory:** production JS is ~765 kB (Vite >500 kB warning, non-fatal); no
+  route-level code splitting yet.
+- **CI annotation:** the pinned actions (`actions/checkout@v4`, `actions/setup-node@v4`,
+  `pnpm/action-setup@v4`, `supabase/setup-cli@v1`) still target Node 20, which GitHub
+  forces onto Node 24; runs are green. Branch protection ("require `ci`") remains a manual
+  one-time GitHub setting.
+- **Local Supabase Studio** is disabled in `supabase/config.toml` because its container
+  health check timed out on a Windows host; enable locally if needed. Local stack is
+  normally stopped after verification (`pnpm supabase:start` to run local tests).
+- **Local databases created before the slug fix** may contain users without a personal
+  organization; `supabase db reset` recreates them correctly.
+
+---
+
+## 12. How to run and verify
+
+```bash
+pnpm install --frozen-lockfile
+pnpm supabase:start            # Docker required for DB/e2e work
+pnpm check                     # typecheck, lint, format check, unit tests, build
+pnpm test:e2e                  # Playwright against the local Supabase stack
+pnpm verify:rls                # profiles RLS checks
+pnpm verify:tenancy            # tenancy RLS/RBAC/invitation checks
+pnpm supabase:stop             # optional cleanup
+```
+
+For local app development: copy `.env.example` to `.env.local`, run
+`pnpm supabase:status` to read the local API URL and anon key into `.env.local`, then
+`pnpm dev` (http://localhost:5173). Branch protection and CI mirror these checks on every
+push and pull request.

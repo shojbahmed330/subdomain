@@ -418,6 +418,7 @@ merging" and select the `ci` check.
 
 - [Architecture overview](docs/ARCHITECTURE.md) — control/build/serving planes, marked by status
 - [Progress log](docs/PROGRESS.md) — what each step shipped and what is next
+- [Full project report](docs/REPORT.md) — consolidated record of all completed steps, decisions and evidence
 
 ## Security notes
 
