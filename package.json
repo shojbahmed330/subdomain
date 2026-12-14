@@ -26,6 +26,7 @@
     "supabase:reset": "supabase db reset",
     "supabase:types": "supabase gen types typescript --schema public > src/types/database.ts && prettier --write src/types/database.ts",
     "verify:rls": "node scripts/verify-rls.mjs",
+    "verify:tenancy": "node scripts/verify-tenancy-rls.mjs",
     "check": "pnpm run typecheck && pnpm run lint && pnpm run format:check && pnpm run test && pnpm run build"
   },
   "dependencies": {

@@ -224,12 +224,99 @@ GitHub Actions evidence (run 1, commit `2bddc9e`, workflow file addition):
   Node 20 runtime, which GitHub now forces onto Node 24. The run is green; moving to the
   next action majors can be done when they are available for all four.
 
+## Step 2.1 — Tenancy schema, RLS and RBAC (complete)
+
+**Status: schema + RLS + RBAC complete locally and in CI; tenancy UI is PLANNED for
+Steps 2.2-2.3.** No hosted Supabase project was touched.
+
+Shipped:
+
+- [x] Migration `supabase/migrations/20261215090000_create_tenancy.sql` (profiles migration
+      untouched) creating `public.organizations`, `public.organization_members`,
+      `public.invitations`, `public.platform_admins` — all with table/column comments,
+      CHECK constraints, indexes, `updated_at` triggers reusing `set_updated_at()`
+- [x] Explicit grants (revoke from anon/authenticated, grant minimal privileges);
+      `platform_admins` revoked from `public`, `anon` and `authenticated`, RLS enabled with
+      no policies (service_role/postgres only)
+- [x] `public.is_org_member(org_id)` / `public.is_org_admin(org_id)` security-definer
+      helpers (`search_path = ''`, execute only for `authenticated`) used by the policies so
+      `organization_members` policies do not recurse
+- [x] `handle_new_user()` extended: profile row (unchanged) + idempotent personal
+      organization + owner membership via `ensure_personal_organization()`; failures are
+      logged with `RAISE WARNING` and never fail signup; execute revoked from
+      public/anon/authenticated
+- [x] `handle_new_organization()` AFTER INSERT trigger: creator of a team organization
+      becomes its owner automatically
+- [x] RBAC enforced in Postgres: `organization_members_integrity` trigger (only owners
+      change ownership; admins cannot promote themselves or touch owners; last owner cannot
+      be demoted or removed; membership identity columns immutable) and
+      `invitations_enforce_update` trigger (invitee may only set `accepted_at`, so the
+      invited role cannot be upgraded)
+- [x] Invitation tokens: 64-char hex from `extensions.gen_random_bytes(32)`; partial unique
+      index on `(organization_id, lower(email))` where `accepted_at is null`
+- [x] `scripts/verify-tenancy-rls.mjs` + `pnpm verify:tenancy` (49 checks); existing
+      `pnpm verify:rls` still passes (13 checks)
+- [x] `src/types/database.ts` regenerated with `pnpm supabase:types` and committed
+- [x] CI workflow runs `pnpm verify:tenancy` after `pnpm verify:rls` against the same
+      local stack
+
+Verification evidence (run locally against the local stack; 49/49 PASS):
+
+```text
+PASS  user A has exactly one organization right after signup — rows=1
+PASS  user A is the owner of their personal organization — rows=1
+PASS  signup trigger creates exactly one personal organization per user — before=1 after=1 ownerRows=1
+PASS  personal organization provisioning is idempotent on re-run
+PASS  user A cannot SELECT/UPDATE user B's organization (rows=0)
+PASS  user A cannot SELECT organization_members of user B's organization — rows=0
+PASS  user A cannot INSERT a membership into user B's organization
+PASS  a member cannot UPDATE their own role to 'owner' — rows=0
+PASS  an admin cannot promote themselves to owner — Only an organization owner can change ownership roles
+PASS  the last owner cannot demote themselves — An organization must keep at least one owner
+PASS  the last owner cannot delete their own membership — An organization must keep at least one owner
+PASS  an owner can step down when another owner remains — role=admin
+PASS  user A can SELECT their own invitation, user B cannot see user A's invitation — A=1 B=0 C=0
+PASS  invitee C can SELECT the invitation addressed to their email — rows=1
+PASS  invitee cannot change the role on their invitation
+PASS  authenticated user cannot SELECT from platform_admins — permission denied for table platform_admins
+PASS  anonymous client cannot SELECT from platform_admins — permission denied for table platform_admins
+```
+
+Design notes:
+
+- **Slug strategy:** display name → slug base (lowercase, hyphens, max 24 chars) + 8 hex
+  characters of the user id; on a slug collision retry with a random 6-hex suffix, up to 5
+  attempts. `on conflict (slug) do nothing` + `returning id` detects the collision.
+- **Last-owner rule is enforced by a database trigger, not application code** — stronger
+  than the application-level check the brief allowed. Only cascade deletes from
+  `organizations` or `auth.users` may remove the last owner row.
+- **`INSERT` without `RETURNING`:** PostgREST `INSERT ... RETURNING` on `organizations`
+  fails the SELECT policy because the owner membership is added by an `AFTER INSERT`
+  trigger; clients should insert and then select the row (documented in README).
+- **Team-organization INSERT** is restricted to `is_personal = false` so only the signup
+  trigger creates personal organizations.
+- **Invitation hardening:** `invited_by` must equal the acting user; the invitee update
+  policy only allows accepting a pending invitation and the trigger freezes every other
+  column (otherwise an invited member could rewrite `role` to `admin` while accepting).
+
+Known gaps / open questions:
+
+- Accepting an invitation sets `accepted_at` but does not create the membership row; the
+  Step 2.3 accept flow must create it server-side (Edge Function/service_role) or via a
+  future trigger.
+- Deleting a user cascades memberships but leaves an orphaned personal organization;
+  account deletion is out of scope for this step.
+- Organization deletion has no policy (service_role/cascade only).
+- No TypeScript data-access helpers for organizations were added (no UI in this step), so
+  no new unit tests; existing 106 unit tests and 19 e2e tests are unchanged.
+
 ## Next steps (planned)
 
-- **Phase 2 — tenancy**: organizations, memberships, roles, tenant-scoped RLS, sites and
-  domains tables; hosted Supabase project + `db push` under an explicit approval gate.
-- **Later**: build plane (isolated containers, queues, R2), serving plane (Workers, KV,
-  custom domains), billing.
+- **Step 2.2/2.3 — Tenancy app layer + UI**: typed organization helpers, organization
+  context/switcher, team management and invitation flows (accept must provision membership
+  server-side), tenant-scoped screens.
+- **Later**: sites/domains tables with `organization_id`, hosted Supabase project +
+  `db push` under an explicit approval gate; build/serving planes; billing.
 
 Planned planes (control, build, serving) and their open questions are tracked in
 [docs/ARCHITECTURE.md](ARCHITECTURE.md).

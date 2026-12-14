@@ -89,6 +89,9 @@ jobs:
       - name: Verify RLS isolation
         run: pnpm verify:rls
 
+      - name: Verify tenancy RLS and RBAC
+        run: pnpm verify:tenancy
+
       - name: Upload Playwright report
         if: failure()
         uses: actions/upload-artifact@v4

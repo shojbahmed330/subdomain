@@ -56,24 +56,25 @@ instead of showing a blank page.
 
 ## Scripts
 
-| Script                 | What it does                                                |
-| ---------------------- | ----------------------------------------------------------- |
-| `pnpm dev`             | Vite dev server on port 5173 (strict port)                  |
-| `pnpm build`           | Production build to `dist/` (`typecheck` is separate)       |
-| `pnpm preview`         | Serve the production build locally                          |
-| `pnpm typecheck`       | `tsc --noEmit` over app, tests and tooling configs          |
-| `pnpm lint`            | ESLint with `--max-warnings 0`                              |
-| `pnpm format`          | Prettier write                                              |
-| `pnpm format:check`    | Prettier check (used by CI)                                 |
-| `pnpm test`            | Vitest unit/integration tests (jsdom + Testing Library)     |
-| `pnpm test:e2e`        | Playwright browser tests (starts its own dev server)        |
-| `pnpm supabase:start`  | Start the local Supabase stack (Docker)                     |
-| `pnpm supabase:stop`   | Stop the local stack                                        |
-| `pnpm supabase:status` | Show local URLs and keys                                    |
-| `pnpm supabase:reset`  | Re-apply all migrations to a clean local database           |
-| `pnpm supabase:types`  | Regenerate `src/types/database.ts` and format it            |
-| `pnpm verify:rls`      | Prove profile RLS isolation against the running local stack |
-| `pnpm check`           | `typecheck` → `lint` → `format:check` → `test` → `build`    |
+| Script                 | What it does                                                     |
+| ---------------------- | ---------------------------------------------------------------- |
+| `pnpm dev`             | Vite dev server on port 5173 (strict port)                       |
+| `pnpm build`           | Production build to `dist/` (`typecheck` is separate)            |
+| `pnpm preview`         | Serve the production build locally                               |
+| `pnpm typecheck`       | `tsc --noEmit` over app, tests and tooling configs               |
+| `pnpm lint`            | ESLint with `--max-warnings 0`                                   |
+| `pnpm format`          | Prettier write                                                   |
+| `pnpm format:check`    | Prettier check (used by CI)                                      |
+| `pnpm test`            | Vitest unit/integration tests (jsdom + Testing Library)          |
+| `pnpm test:e2e`        | Playwright browser tests (starts its own dev server)             |
+| `pnpm supabase:start`  | Start the local Supabase stack (Docker)                          |
+| `pnpm supabase:stop`   | Stop the local stack                                             |
+| `pnpm supabase:status` | Show local URLs and keys                                         |
+| `pnpm supabase:reset`  | Re-apply all migrations to a clean local database                |
+| `pnpm supabase:types`  | Regenerate `src/types/database.ts` and format it                 |
+| `pnpm verify:rls`      | Prove profile RLS isolation against the running local stack      |
+| `pnpm verify:tenancy`  | Prove tenancy RLS + RBAC (orgs, members, invitations) against it |
+| `pnpm check`           | `typecheck` → `lint` → `format:check` → `test` → `build`         |
 
 `pnpm test:e2e` needs browsers once: `pnpm exec playwright install chromium`.
 `pnpm verify:rls` is **not** part of `pnpm check` because it requires Docker and a running
@@ -188,16 +189,36 @@ Schema changes are additive migrations in `supabase/migrations/`. The first one,
 - RLS with **SELECT** and **UPDATE** policies scoped to `auth.uid() = id`, no INSERT or
   DELETE policies for `authenticated`, plus explicit `GRANT`s (anon gets nothing)
 
+The second migration, `20261215090000_create_tenancy.sql`, adds the Phase 2 tenancy
+foundation:
+
+- `public.organizations`, `public.organization_members`, `public.invitations` and
+  `public.platform_admins`, all with RLS enabled and explicit grants
+- `public.handle_new_user()` is extended (same trigger) to also create a **personal
+  organization** (`is_personal = true`, unique slug) and an owner membership for every new
+  user, idempotently; failures are logged as a Postgres warning and never block signup
+- `public.is_org_member(org_id)` / `public.is_org_admin(org_id)` security-definer helpers
+  used by the RLS policies (no recursive policy on `organization_members`)
+- RBAC (`owner` / `admin` / `member`) enforced in the database: members cannot change
+  roles, admins cannot grant/alter/remove owners, and nobody can demote or remove the last
+  owner (trigger-enforced)
+- `public.platform_admins` has **no** RLS policies and no privileges for `anon` or
+  `authenticated` — only `service_role` / `postgres` can touch it
+- Creating a team organization (`INSERT` into `organizations`) makes the creator its owner
+  via an `AFTER INSERT` trigger; fetch the row with a follow-up `SELECT` rather than
+  `INSERT ... RETURNING`, because the owner membership is created by that trigger
+
 After changing the schema, regenerate the committed types:
 
 ```bash
 pnpm supabase:types     # supabase gen types typescript --schema public → src/types/database.ts
 ```
 
-Prove isolation against the running stack (creates two throwaway users):
+Prove isolation against the running stack (creates throwaway users):
 
 ```bash
-pnpm verify:rls
+pnpm verify:rls         # profiles isolation
+pnpm verify:tenancy     # personal orgs, members, roles, invitations, platform_admins
 ```
 
 The browser client is `src/lib/supabase/client.ts` — a lazy, memoised
@@ -274,7 +295,7 @@ main.tsx → App → ErrorBoundary → AppConfigProvider → AppProviders
 `.github/workflows/ci.yml` runs on every push to `main` and every pull request targeting
 `main`; a concurrency group per ref cancels superseded runs. It uses **one sequential
 `ci` job** (Option A) so the local Supabase stack starts once and is shared by
-`pnpm test:e2e` and `pnpm verify:rls`.
+`pnpm test:e2e`, `pnpm verify:rls` and `pnpm verify:tenancy`.
 
 Steps on `ubuntu-latest` (job timeout 30 minutes):
 
@@ -291,8 +312,9 @@ Steps on `ubuntu-latest` (job timeout 30 minutes):
 7. `pnpm test:e2e` — `playwright.config.ts` reads the API URL and anon key from
    `supabase status -o env` at config load, so no extra env export step is needed
 8. `pnpm verify:rls` against the same running stack
-9. On failure: uploads `playwright-report/` and `test-results/` (retention 14 days)
-10. Cleanup with `supabase stop --no-backup` whenever the stack was started (even after a
+9. `pnpm verify:tenancy` for the tenancy RLS/RBAC checks
+10. On failure: uploads `playwright-report/` and `test-results/` (retention 14 days)
+11. Cleanup with `supabase stop --no-backup` whenever the stack was started (even after a
     failed test or RLS step)
 
 No secrets are referenced or required — the workflow uses the public local Supabase demo
@@ -315,7 +337,8 @@ merging" and select the `ci` check.
 - Only `VITE_`-prefixed values reach the client, and all of them are validated.
 - The browser client only ever uses the **public anon/publishable key**. `service_role`
   (legacy JWT role) and `sb_secret_` keys are rejected by the env schema before startup.
-- Tenant isolation is enforced by **Postgres RLS**, verified by `pnpm verify:rls`; the UI
+- Tenant isolation is enforced by **Postgres RLS**, verified by `pnpm verify:rls` and
+  `pnpm verify:tenancy`; the UI
   filters are convenience only and never a security boundary.
 - No `dangerouslySetInnerHTML` anywhere in the codebase.
 - Error screens never echo supplied values, and the error boundary never prints raw

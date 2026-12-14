@@ -71,5 +71,16 @@ Every completion report must include:
   `VITE_DASHBOARD_URL` (never hardcoded), and `next` / `location.state.from` must be
   validated as in-app paths. Never log passwords, tokens or session objects, and never
   persist tokens manually.
-- Roles, organizations and tenant-scoped permissions are Phase 2 work. Until then every
-  authenticated user can only read and update their own `profiles` row via RLS.
+- Roles, organizations and tenant-scoped permissions are Phase 2 work. Tenancy schema and
+  RBAC are BUILT (Step 2.1); the tenancy UI is PLANNED.
+- Tenancy rules: every tenant-scoped table from Phase 2 onward must carry
+  `organization_id`, enable RLS, revoke from `anon`/`authenticated` and grant only the
+  minimal privileges. Policies that read `organization_members` must use the
+  `public.is_org_member(uuid)` / `public.is_org_admin(uuid)` security-definer helpers
+  (never a self-referencing subquery, which recurses). `public.platform_admins` has no RLS
+  policies and no privileges for client roles: never query it from the browser.
+- Any new auth.users trigger that provisions tenant data must stay idempotent and must not
+  fail signup (catch exceptions and log with `RAISE WARNING`).
+- Database changes require a new migration + `pnpm supabase:types`; never edit an existing
+  migration. Run `pnpm verify:rls` and `pnpm verify:tenancy` against the local stack before
+  committing schema or policy changes.
