@@ -2,13 +2,13 @@
 
 **Date:** 2026-12-15
 **Repository:** `https://github.com/shojbahmed330/subdomain` (branch `main`)
-**Latest commit at time of writing:** the Step 4.2 commit — _feat(sites): add sites and subdomains with rls, plan limits and dashboard screens_ (see `git log -1`)
+**Latest commit at time of writing:** the Step 4.3 local-contract commit — _feat(kv): add site route contract and router lookup_ (see `git log -1`)
 **CI status on that commit:** verified green (see commit history / CI run recorded in the Step 4.2 completion report)
 
 This document is the consolidated record of everything built so far: Phase 1
 (Foundation, Steps 1.1–1.4), Phase 2 (Tenancy, Steps 2.1–2.4) and Phase 3/4
-(Cloudflare Router Worker scaffold and sites/subdomains, Steps 3.1–3.2a and 4.1–4.2).
-For forward-looking
+(Cloudflare Router Worker scaffold, sites/subdomains and the KV route contract, Steps
+3.1–3.2a and 4.1–4.3 local). For forward-looking
 plans see [ARCHITECTURE.md](ARCHITECTURE.md); for per-step notes see
 [PROGRESS.md](PROGRESS.md); for working rules see [AGENTS.md](../AGENTS.md).
 
@@ -31,6 +31,7 @@ plans see [ARCHITECTURE.md](ARCHITECTURE.md); for per-step notes see
 | Phase 3 — Step 3.2a Router Worker source, host validation, Wrangler dry-run                        | **Done**                                  |
 | Phase 4 — Step 4.1 Sites/subdomains schema, RLS, plan limits and audit                             | **Done**                                  |
 | Phase 4 — Step 4.2 Sites list/detail UI, subdomain reserve/release, API + tests                    | **Done**                                  |
+| Phase 4 — Step 4.3 KV route contract + Router lookup (local; real KV gated)                        | **Partial**                               |
 | Hosted Supabase project / production deploy                                                        | **Not started** (needs explicit approval) |
 | Real Cloudflare resources (DNS records, Worker route/deploy, R2/KV) — Steps 3.2b–3.3 / 4.3         | **Not started** (planned)                 |
 
@@ -38,7 +39,7 @@ plans see [ARCHITECTURE.md](ARCHITECTURE.md); for per-step notes see
 
 - `pnpm install --frozen-lockfile` — exit 0
 - `pnpm check` — typecheck, ESLint (`--max-warnings 0`), Prettier check, Vitest
-  **26 files / 273 tests passed**, production build succeeded
+  **27 files / 296 tests passed**, production build succeeded
 - `pnpm test:e2e` — **27 Playwright tests passed**, 0 skipped
 - `pnpm verify:rls` — **13/13** profile RLS checks passed
 - `pnpm verify:tenancy` — **133/133** tenancy RLS/RBAC/invitation/plan/site checks passed
@@ -119,11 +120,12 @@ supabase/
   functions/_shared/          server-side Edge Function scaffolding only (no endpoints yet):
     env.ts                    Zod validation of CLOUDFLARE_* from process.env
     cloudflare/client.ts      framework-agnostic Cloudflare API client (verifyToken, zones, DNS records)
+    cloudflare/site-route.ts  KV route contract (build/parse/sync/delete)
   README.md                   local Supabase notes and rules
 wrangler.toml                 Cloudflare Workers config (name, main, compatibility_date only)
 workers/router/               Router Worker source (host parsing, health, placeholder; no deploy yet)
 tests/
-  unit/                       Vitest + React Testing Library (26 files, 273 tests)
+  unit/                       Vitest + React Testing Library (27 files, 296 tests)
   e2e/                        Playwright (7 spec files, 27 tests) + support helpers
 ```
 
@@ -550,6 +552,20 @@ Source, tests and local dry-run only; no Worker is deployed and no DNS/route exi
   free-plan limit, back to list. Playwright suite is now **27 tests**.
 - No site content/upload/deploy/serving path exists yet; KV and Router lookup are Step 4.3.
 
+### Step 4.3 — KV route contract and Router lookup (local part)
+
+- Shared `supabase/functions/_shared/cloudflare/site-route.ts`: `site:<hostname>` key,
+  validated record `{organizationId, siteId, hostname, status:'active',
+artifactPrefix|null, updatedAt}`, normalization, `parseSiteRoute` fail-closed,
+  `syncSiteRoute` idempotent write/delete and `deleteSiteRoute`.
+- Router Worker reads an optional `SITES` KV binding (`get`): valid active route → clearly
+  marked “route is active” placeholder; missing/malformed → `404`; KV error → `503`; no
+  binding → Step 3.2a scaffold. Only published + active pairs produce records.
+- `wrangler.toml` documents the future `SITES` binding but has no real namespace id.
+- Tests: 19 site-route tests + 4 Router KV tests with an in-memory KV; Worker suite 38.
+- No real KV namespace/binding exists and no server-side write endpoint is wired yet; those
+  are gated. R2 content serving is Phase 5.
+
 ---
 
 ## 6. Database summary (control plane)
@@ -684,12 +700,13 @@ cache entries; mutations invalidate the affected org queries and refresh organiz
 
 ## 9. Testing and CI details
 
-- **Unit/integration (Vitest + React Testing Library, jsdom):** 26 files / 273 tests — env
+- **Unit/integration (Vitest + React Testing Library, jsdom):** 27 files / 296 tests — env
   schema, routing, error boundary, config error screen, mobile drawer, auth schemas/API/
   provider/guards/pages/redirects, organizations schemas/API/error mapping/provider/
   switcher/team page/invitation page, dashboard overview/shell, sites schemas/API/slug
   generation, Cloudflare server env validation, Cloudflare API client (mocked fetch),
-  server-side import boundary and Router Worker host/handler tests (Node environment).
+  site-route KV contract/sync/delete, Router Worker host/KV tests (Node environment) and
+  the server-side import boundary.
 - **E2E (Playwright, Chromium, real local Supabase):** 27 tests across `landing`,
   `dashboard` (desktop + 360px mobile keyboard drawer and overflow), `not-found`,
   `auth` (sign-up/sign-in/wrong password/sign-out/forgot/reset guard/callback/360px),
@@ -730,6 +747,7 @@ cache entries; mutations invalidate the affected org queries and refresh organiz
 | _Step 3.1 commit_  | 2026-12-15 | feat(cloudflare): add server-side cloudflare client, env validation and wrangler scaffold |
 | _Step 3.2a commit_ | 2026-12-15 | feat(worker): add router worker scaffold with host validation and dry-run                 |
 | _Step 4.2 commit_  | 2026-12-15 | feat(sites): add sites and subdomains with rls, plan limits and dashboard screens         |
+| _Step 4.3 commit_  | 2026-12-15 | feat(kv): add site route contract and router lookup                                       |
 
 ---
 
@@ -742,6 +760,10 @@ cache entries; mutations invalidate the affected org queries and refresh organiz
   plan/billing UI, no `change_plan` RPC and no audit-log viewer; payments/billing are Phase
   11 (no Stripe/bKash/Nagad code). Plan changes are possible only through trusted SQL /
   `service_role`. Plan prices/limits are placeholder values in `plans`/`plan_limits`.
+- **KV/serving is local-only:** the `site-route.ts` contract and Router lookup are tested
+  with an in-memory KV; no real KV namespace/binding exists and no server-side write
+  endpoint is wired, so a real request still returns the scaffold/404. Those, plus R2
+  content serving, are gated for the infrastructure step.
 - **Cloudflare scaffolding only (Steps 3.1–3.2a):** no DNS records (`*` AAAA `100::`
   proxied, `app`/`api`/`www`), Worker route `*.livocal.app/*`, deployed Router Worker,
   R2/KV bindings or certificates exist yet — Steps 3.2b–3.3 and 4.3; Wrangler is installed

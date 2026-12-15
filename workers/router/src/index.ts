@@ -7,7 +7,10 @@ import { handleRouterRequest, type RouterEnv } from './router';
  * environment; no account id, zone id or API token belongs in this Worker.
  */
 export default {
-  fetch(request: Request, env: RouterEnv): Response {
-    return handleRouterRequest(request, { rootDomain: env.SITES_ROOT_DOMAIN });
+  async fetch(request: Request, env: RouterEnv): Promise<Response> {
+    return handleRouterRequest(request, {
+      rootDomain: env.SITES_ROOT_DOMAIN,
+      siteRoutes: env.SITES,
+    });
   },
 };

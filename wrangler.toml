@@ -17,5 +17,10 @@ name = "subdomain-workers"
 main = "workers/router/src/index.ts"
 compatibility_date = "2026-12-01"
 
-# [vars] / [[routes]] / [[r2_buckets]] / [[kv_namespaces]] are added in Steps 3.2b and 4.3.
+# [vars] / [[routes]] / [[r2_buckets]] are added in Steps 3.2b and 5.x.
+# The KV route contract is implemented in supabase/functions/_shared/cloudflare/site-route.ts.
+# A real binding (id/namespace) is created only in the approved staging/production step:
+# [[kv_namespaces]]
+# binding = "SITES"
+# id = "<set-by-environment>"
 

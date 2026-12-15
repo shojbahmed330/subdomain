@@ -106,6 +106,10 @@ Every completion report must include:
   client-supplied hostname/root domain. `created_by`, `organization_id`, `site_id` and the
   hostname/root domain are immutable after insert. Site/subdomain errors must be mapped to
   static messages (never raw Postgres text), and no site content/serving path exists yet.
+  KV routes use only the shared `site-route.ts` contract/key (`site:<hostname>`) and must be
+  written/deleted server-side (never from the browser); only a published site with an active
+  subdomain is routable. No real KV namespace/binding may be created or committed without
+  approval.
 - Plans, limits and audit rules: all plan limit checks must go through
   `public.check_plan_limit(org_id, limit_key, current_count)` (and `get_plan_limit` for
   display); never hardcode limit numbers in application code — read the `plans` /

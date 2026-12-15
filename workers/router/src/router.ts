@@ -6,6 +6,12 @@
  * code runs here, and no secret or request host is echoed in error responses.
  */
 
+import {
+  parseSiteRoute,
+  siteRouteKey,
+  type SiteRouteKv,
+} from '../../../supabase/functions/_shared/cloudflare/site-route';
+
 export const ROUTER_HEALTH_PATH = '/__router/health';
 
 export const DEFAULT_RESERVED_LABELS: readonly string[] = Object.freeze([
@@ -43,10 +49,13 @@ export type HostParseResult =
 export interface RouterOptions {
   readonly rootDomain?: string | undefined;
   readonly reservedLabels?: readonly string[];
+  /** Optional KV binding; when absent the Worker returns the Step 3.2a scaffold response. */
+  readonly siteRoutes?: SiteRouteKv | undefined;
 }
 
 export interface RouterEnv {
   readonly SITES_ROOT_DOMAIN?: string | undefined;
+  readonly SITES?: SiteRouteKv | undefined;
 }
 
 function normaliseRootDomain(rootDomain: string | undefined): string | null {
@@ -132,7 +141,10 @@ function textResponse(
   return new Response(method === 'HEAD' ? null : body, { status, headers });
 }
 
-export function handleRouterRequest(request: Request, options: RouterOptions = {}): Response {
+export async function handleRouterRequest(
+  request: Request,
+  options: RouterOptions = {},
+): Promise<Response> {
   const method = request.method.toUpperCase();
   if (method !== 'GET' && method !== 'HEAD') {
     return textResponse(405, 'Method not allowed.\n', method, { Allow: 'GET, HEAD' });
@@ -161,6 +173,31 @@ export function handleRouterRequest(request: Request, options: RouterOptions = {
     return textResponse(404, 'Not found.\n', method);
   }
 
-  // Valid one-level subdomain. Site lookup from KV/R2 arrives in Steps 4.3/5.3.
-  return textResponse(200, 'Router Worker scaffold: site serving is not configured yet.\n', method);
+  // No KV binding yet (Step 3.2a scaffold): keep the clearly marked placeholder.
+  if (options.siteRoutes === undefined) {
+    return textResponse(
+      200,
+      'Router Worker scaffold: site serving is not configured yet.\n',
+      method,
+    );
+  }
+
+  let raw: string | null;
+  try {
+    raw = await options.siteRoutes.get(siteRouteKey(parsed.hostname));
+  } catch {
+    return textResponse(503, 'Site routing is temporarily unavailable.\n', method);
+  }
+
+  const route = parseSiteRoute(raw);
+  if (route === null) {
+    return textResponse(404, 'Not found.\n', method);
+  }
+
+  // The route exists and is active; artefact serving from R2 arrives in Phase 5.
+  return textResponse(
+    200,
+    'Site route is active; content serving is not configured yet.\n',
+    method,
+  );
 }

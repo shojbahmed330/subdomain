@@ -478,6 +478,27 @@ Dashboard (`src/features/sites/`):
 Not built: site content/upload, R2, builds, deployments, custom domains, per-subdomain
 serving and DNS — later phases.
 
+### Step 4.3 — KV route contract (local part BUILT; real KV GATED)
+
+- `supabase/functions/_shared/cloudflare/site-route.ts` defines the shared contract:
+  key `site:<lower-case-hostname>`, record `{ organizationId, siteId, hostname,
+status: 'active', artifactPrefix|null, updatedAt }`. `buildSiteRoute` returns a record
+  only for a published site + active subdomain, validates UUIDs/hostname, and normalizes
+  case/trailing dots; `parseSiteRoute` fails closed on malformed/non-active values;
+  `syncSiteRoute` idempotently writes or deletes; `deleteSiteRoute` removes a key.
+- The Router Worker now reads an optional `SITES` KV binding (`KVNamespace`-compatible
+  `get(key)`), returns `404` for missing/malformed routes and a clearly marked
+  “route is active” placeholder for a valid route. With no binding it keeps the Step 3.2a
+  scaffold response. KV read failures return `503`, never another tenant's content.
+- `wrangler.toml` documents the binding but still contains no real namespace id; no KV
+  namespace exists. A real staging binding and the server-side write trigger/endpoint are
+  deferred to the approved infrastructure step.
+- Tests: 19 site-route tests (build/parse/serialize/key/sync/delete, idempotency) and
+  Router KV lookup tests with an in-memory KV; `pnpm worker:dry-run` passes.
+
+Not built: the real KV namespace/binding, deployment, and automatic writes from the
+control plane (no Edge Function endpoint yet). Content/R2 serving is Phase 5.
+
 ## 8. Planned data flow (PLANNED)
 
 ```text

@@ -774,6 +774,32 @@ Design notes / deviations:
 Known gaps: no rename/archive UI yet (API supports `updateSite`); no site content or
 deployments; KV/serving and uploads are later steps.
 
+## Step 4.3 — KV route contract and Router lookup (local part complete)
+
+**Status: contract + Worker lookup + tests complete. No real KV namespace/binding is
+created, no Worker is deployed, and no control-plane write path is wired yet.**
+
+Shipped:
+
+- [x] `supabase/functions/_shared/cloudflare/site-route.ts` — `site:<hostname>` key,
+      `SiteRouteRecord`/`SiteRouteInput`, `buildSiteRoute` (published+active only, UUID and
+      hostname validation, normalization), `parseSiteRoute` (fail closed), `serialize`,
+      `syncSiteRoute` (idempotent write/delete), `deleteSiteRoute`
+- [x] Router Worker now reads an optional `SITES` KV binding; missing/malformed routes return
+      `404`, a valid route returns the clearly marked “route is active” placeholder, KV
+      errors return `503`, and no binding keeps the Step 3.2a scaffold response
+- [x] `wrangler.toml` documents the future `SITES` binding but contains no real namespace id
+- [x] Tests: 19 site-route tests + 4 Router KV tests (in-memory KV; no network); full Worker
+      suite now 38 tests
+- [x] Docs updated
+
+Known gaps / next:
+
+- Real KV namespace creation, binding id, deployment and environment separation are gated.
+- No Edge Function endpoint writes KV yet; `syncSiteRoute` is ready for the approved server
+  path. Until then the Worker returns 404 for a valid host with no real binding.
+- R2 artefact serving is Phase 5.
+
 ## Next steps (planned)
 
 - **Step 3.2b — Cloudflare staging DNS and Worker route (approval gate)**: create wildcard

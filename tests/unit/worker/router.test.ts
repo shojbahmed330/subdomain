@@ -1,4 +1,4 @@
-// @vitest-environment node
+﻿// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 
 import router from '../../../workers/router/src/index';
@@ -10,6 +10,22 @@ import {
 } from '../../../workers/router/src/router';
 
 const ROOT = 'livocal.app';
+const ACTIVE_ROUTE = JSON.stringify({
+  organizationId: '11111111-1111-4111-8111-111111111111',
+  siteId: '22222222-2222-4222-8222-222222222222',
+  hostname: 'myshop.livocal.app',
+  status: 'active',
+  artifactPrefix: null,
+  updatedAt: '2026-12-15T00:00:00.000Z',
+});
+
+function fakeKv(entries: Record<string, string | null>): {
+  get(key: string): Promise<string | null>;
+} {
+  return {
+    get: (key: string) => Promise.resolve(entries[key] ?? null),
+  };
+}
 
 function request(path: string, host: string, method = 'GET'): Request {
   return new Request(`https://${host}${path}`, {
@@ -117,7 +133,7 @@ describe('parseSiteHost', () => {
 
 describe('handleRouterRequest', () => {
   it('serves a health response on the internal health path', async () => {
-    const response = handleRouterRequest(request(ROUTER_HEALTH_PATH, 'app.livocal.app'), {
+    const response = await handleRouterRequest(request(ROUTER_HEALTH_PATH, 'app.livocal.app'), {
       rootDomain: ROOT,
     });
     expect(response.status).toBe(200);
@@ -131,7 +147,7 @@ describe('handleRouterRequest', () => {
   });
 
   it('returns a clearly marked placeholder for a valid subdomain', async () => {
-    const response = handleRouterRequest(request('/', 'myshop.livocal.app'), {
+    const response = await handleRouterRequest(request('/', 'myshop.livocal.app'), {
       rootDomain: ROOT,
     });
     expect(response.status).toBe(200);
@@ -143,7 +159,7 @@ describe('handleRouterRequest', () => {
 
   it('returns 404 for unknown hosts without echoing the hostname', async () => {
     for (const host of ['other.example', 'a.b.livocal.app', 'api.livocal.app', 'livocal.app']) {
-      const response = handleRouterRequest(request('/', host), { rootDomain: ROOT });
+      const response = await handleRouterRequest(request('/', host), { rootDomain: ROOT });
       expect(response.status, host).toBe(404);
       const body = await response.text();
       expect(body).not.toContain(host);
@@ -153,7 +169,7 @@ describe('handleRouterRequest', () => {
 
   it('fails closed with a configuration error when the root domain is missing or invalid', async () => {
     for (const rootDomain of [undefined, '', 'https://livocal.app']) {
-      const response = handleRouterRequest(request('/', 'myshop.livocal.app'), {
+      const response = await handleRouterRequest(request('/', 'myshop.livocal.app'), {
         rootDomain,
       });
       expect(response.status).toBe(503);
@@ -165,13 +181,13 @@ describe('handleRouterRequest', () => {
   });
 
   it('only allows GET and HEAD', async () => {
-    const post = handleRouterRequest(request('/', 'myshop.livocal.app', 'POST'), {
+    const post = await handleRouterRequest(request('/', 'myshop.livocal.app', 'POST'), {
       rootDomain: ROOT,
     });
     expect(post.status).toBe(405);
     expect(post.headers.get('Allow')).toBe('GET, HEAD');
 
-    const head = handleRouterRequest(request('/', 'myshop.livocal.app', 'HEAD'), {
+    const head = await handleRouterRequest(request('/', 'myshop.livocal.app', 'HEAD'), {
       rootDomain: ROOT,
     });
     expect(head.status).toBe(200);
@@ -179,17 +195,59 @@ describe('handleRouterRequest', () => {
   });
 });
 
+describe('Router Worker KV routes', () => {
+  it('serves an active route from KV', async () => {
+    const response = await handleRouterRequest(request('/', 'myshop.livocal.app'), {
+      rootDomain: ROOT,
+      siteRoutes: fakeKv({ 'site:myshop.livocal.app': ACTIVE_ROUTE }),
+    });
+    expect(response.status).toBe(200);
+    await expect(response.text()).resolves.toContain('route is active');
+  });
+
+  it('returns 404 when KV has no route for a valid hostname', async () => {
+    const response = await handleRouterRequest(request('/', 'myshop.livocal.app'), {
+      rootDomain: ROOT,
+      siteRoutes: fakeKv({}),
+    });
+    expect(response.status).toBe(404);
+    await expect(response.text()).resolves.toBe('Not found.\n');
+  });
+
+  it('returns 404 for malformed or non-active KV records', async () => {
+    for (const raw of [
+      '{',
+      JSON.stringify({ ...JSON.parse(ACTIVE_ROUTE), status: 'disabled' }),
+      JSON.stringify({ ...JSON.parse(ACTIVE_ROUTE), siteId: 'not-a-uuid' }),
+    ]) {
+      const response = await handleRouterRequest(request('/', 'myshop.livocal.app'), {
+        rootDomain: ROOT,
+        siteRoutes: fakeKv({ 'site:myshop.livocal.app': raw }),
+      });
+      expect(response.status).toBe(404);
+    }
+  });
+
+  it('reads the SITES binding through the Worker default export', async () => {
+    const response = await router.fetch(request('/', 'myshop.livocal.app'), {
+      SITES_ROOT_DOMAIN: ROOT,
+      SITES: fakeKv({ 'site:myshop.livocal.app': ACTIVE_ROUTE }),
+    });
+    expect(response.status).toBe(200);
+  });
+});
+
 describe('Router Worker default export', () => {
   it('delegates to the router using SITES_ROOT_DOMAIN', async () => {
-    const response = router.fetch(request('/__router/health', 'app.livocal.app'), {
+    const response = await router.fetch(request('/__router/health', 'app.livocal.app'), {
       SITES_ROOT_DOMAIN: ROOT,
     });
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toMatchObject({ ok: true, service: 'router' });
   });
 
-  it('does not serve a site when SITES_ROOT_DOMAIN is not configured', () => {
-    const response = router.fetch(request('/', 'myshop.livocal.app'), {});
+  it('does not serve a site when SITES_ROOT_DOMAIN is not configured', async () => {
+    const response = await router.fetch(request('/', 'myshop.livocal.app'), {});
     expect(response.status).toBe(503);
   });
 });

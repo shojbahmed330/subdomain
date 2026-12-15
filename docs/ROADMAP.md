@@ -167,18 +167,18 @@ Invariants for every remaining phase:
 
 ## 4. Phase overview
 
-| Phase                                  | Outcome                                                    | Status                              | Depends on | Approval gate                                   |
-| -------------------------------------- | ---------------------------------------------------------- | ----------------------------------- | ---------- | ----------------------------------------------- |
-| 3. Cloudflare base                     | Wildcard DNS, Router Worker, deploy pipeline               | **3.1–3.2a DONE; 3.2b–3.3 PLANNED** | 3.1        | **GATE** for real DNS/Worker resources          |
-| 4. Sites, subdomains, serving metadata | Tenant sites + reserved subdomains, KV routing             | **4.1–4.2 DONE; 4.3–4.4 PLANNED**   | 3.2, 2.4   | DB only; staging resources gated                |
-| 5. Content ingestion and R2 storage    | Upload, validate and store static artefacts                | **PLANNED**                         | 4.x        | **GATE** for R2 bucket                          |
-| 6. Build plane                         | GitHub connect, isolated builds, artefacts                 | **PLANNED**                         | 5.x        | **DECISION + GATE** for queue/containers        |
-| 7. Deployments and rollback            | Versioned deploys, status, rollback, history               | **PLANNED**                         | 6.x        | No new external resource                        |
-| 8. Custom domains                      | Connect, verify, certify and route customer domains        | **PLANNED**                         | 3.2, 7.x   | **DECISION + GATE** for TLS/Cloudflare for SaaS |
-| 9. Dashboard completion                | Sites/Domains/Deploys screens, real overview, audit viewer | **PLANNED**                         | 4.x–8.x    | No new external resource                        |
-| 10. Security and operations hardening  | Abuse limits, headers, monitoring, backups, admin tooling  | **PLANNED**                         | 9.x        | **GATE** for production monitoring              |
-| 11. Billing and plans                  | Paid subscriptions, plan changes, invoices, entitlements   | **PLANNED**                         | 9.x        | **DECISION + GATE** for payment provider        |
-| 12. Production launch                  | Hosted Supabase, production Cloudflare, release, on-call   | **PLANNED**                         | 10.x, 11.x | **GATE** for every production resource          |
+| Phase                                  | Outcome                                                    | Status                                                  | Depends on | Approval gate                                   |
+| -------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------------- | ---------- | ----------------------------------------------- |
+| 3. Cloudflare base                     | Wildcard DNS, Router Worker, deploy pipeline               | **3.1–3.2a DONE; 3.2b–3.3 PLANNED**                     | 3.1        | **GATE** for real DNS/Worker resources          |
+| 4. Sites, subdomains, serving metadata | Tenant sites + reserved subdomains, KV routing             | **4.1–4.2 DONE; 4.3 local DONE; real KV/serving GATED** | 3.2, 2.4   | DB only; staging resources gated                |
+| 5. Content ingestion and R2 storage    | Upload, validate and store static artefacts                | **PLANNED**                                             | 4.x        | **GATE** for R2 bucket                          |
+| 6. Build plane                         | GitHub connect, isolated builds, artefacts                 | **PLANNED**                                             | 5.x        | **DECISION + GATE** for queue/containers        |
+| 7. Deployments and rollback            | Versioned deploys, status, rollback, history               | **PLANNED**                                             | 6.x        | No new external resource                        |
+| 8. Custom domains                      | Connect, verify, certify and route customer domains        | **PLANNED**                                             | 3.2, 7.x   | **DECISION + GATE** for TLS/Cloudflare for SaaS |
+| 9. Dashboard completion                | Sites/Domains/Deploys screens, real overview, audit viewer | **PLANNED**                                             | 4.x–8.x    | No new external resource                        |
+| 10. Security and operations hardening  | Abuse limits, headers, monitoring, backups, admin tooling  | **PLANNED**                                             | 9.x        | **GATE** for production monitoring              |
+| 11. Billing and plans                  | Paid subscriptions, plan changes, invoices, entitlements   | **PLANNED**                                             | 9.x        | **DECISION + GATE** for payment provider        |
+| 12. Production launch                  | Hosted Supabase, production Cloudflare, release, on-call   | **PLANNED**                                             | 10.x, 11.x | **GATE** for every production resource          |
 
 Recommended order is top-to-bottom. Billing is deliberately late (Phase 11) so payment
 provider, tax and currency decisions do not block the serving/build core.
@@ -345,53 +345,36 @@ Shipped: `src/features/sites/` schemas/API, `/dashboard/sites` list/create, site
 subdomain reserve/release, plan-limit error mapping, 38 unit tests and a Playwright flow.
 Members are read-only; no fake counts or site content.
 
-### Step 4.3 — KV provisioning and Router Worker lookup (NEXT)
-
-**Work**
-
-- Typed API module (`src/features/sites/api.ts`) using the browser client only; errors mapped
-  to static messages; TanStack Query keys prefixed `['organizations', orgId, 'sites', ...]`.
-- Zod schemas for site name/slug and subdomain label; React Hook Form.
-- Sites list page at `/dashboard/sites`, create flow, empty/loading/error states; no fake
-  counts. Site detail page with subdomain and status.
-- Enable the Sites navigation link; keep Domains/Deploys/Billing “Coming soon” until built.
-- Plan-limit and reserved-name errors shown clearly (no raw database text).
-- e2e: create site, see it in the list, reload persistence, forbidden subdomain, limit error.
-
-**Acceptance**
-
-- [ ] A member can view sites; the allowed role can create/rename/delete.
-- [ ] Subdomain is unique and one-level; reserved/nested names are rejected.
-- [ ] Free-plan limit produces a clear UI error; unlimited plans work.
-- [ ] Organization switch clears/reloads site queries; no data leakage.
-- [ ] No fake metrics; every displayed value comes from the API.
-
-### Step 4.3 — KV provisioning and Router Worker lookup
+### Step 4.3 — KV provisioning and Router Worker lookup (local contract DONE; real KV GATED)
 
 **Goal:** make a new subdomain routable without a DNS API call.
 
-**Work**
+**Local contract and Worker lookup — DONE**
 
-- Create/choose a KV namespace (staging first; production gated) and bind it to the Router
-  Worker.
-- Define the KV key/value contract: hostname → `{ organizationId, siteId, status,
-artifactPrefix, updatedAt }`; no secrets, no customer content in KV.
-- Server-side sync path (Edge Function/service): after site/subdomain create, activate,
-  disable or delete, write/remove KV. Make it idempotent and retryable; never trust a client
-  to write KV.
-- Router Worker: look up the hostname, serve the published artefact from R2/KV, return a
-  clear placeholder for `draft`, `404` for unknown/disabled, and never expose internal IDs.
-- Cache policy: short TTL/`Cache-Control` with explicit invalidation on publish; document
-  stale-content behaviour.
-- Tests: KV mock unit tests for create/update/delete and Router decisions; staging smoke test.
+- [x] Shared `site-route.ts`: `site:<hostname>` key; record
+      `{organizationId, siteId, hostname, status:'active', artifactPrefix|null, updatedAt}`;
+      validation, serialization, idempotent `syncSiteRoute` write/delete.
+- [x] Router Worker reads an optional `SITES` KV binding: missing/malformed → `404`, valid
+      active → clearly marked placeholder, KV error → `503`; no binding keeps the Step 3.2a
+      scaffold.
+- [x] 19 site-route tests + 4 Router KV tests with an in-memory KV; `pnpm worker:dry-run`.
+- [x] `wrangler.toml` documents the future binding with no real namespace id.
+
+**Still gated / next**
+
+- [ ] Create/choose a staging KV namespace and bind it to the Router Worker.
+- [ ] Wire the server-side sync path (Edge Function/Worker) to call `syncSiteRoute` on
+      create/activate/disable/delete; idempotent retries, never a client write.
+- [ ] Serve the published artefact from R2 (Phase 5) instead of the placeholder.
+- [ ] Cache policy/invalidation and staging smoke test against the real binding.
 
 **Acceptance**
 
-- [ ] Creating a subdomain writes KV without any Cloudflare DNS call.
-- [ ] Publishing/disable/delete updates or removes KV and changes Worker behaviour.
-- [ ] Unknown/disabled hosts do not serve another tenant's content.
-- [ ] KV values contain no secrets or customer document data.
-- [ ] Rollback/repair path documented (rebuild KV from Postgres).
+- [ ] Creating a subdomain writes KV without any Cloudflare DNS call (gated).
+- [ ] Publishing/disable/delete updates or removes KV and changes Worker behaviour (gated).
+- [x] Unknown/disabled/malformed hosts do not serve content (Worker logic tested).
+- [x] KV values contain no secrets or customer document data (validated record shape).
+- [ ] Rollback/repair path for a real KV namespace documented and exercised (gated).
 
 ### Step 4.4 — Serving integration and limit audit
 
@@ -766,7 +749,8 @@ These are the next concrete units after this roadmap is approved:
 5. **Step 4.2 — Site/subdomain API and Sites page — DONE.**
    Create/list/detail, reserve/release, reserved-name and plan-limit UX, e2e.
 6. **Step 4.3 — KV provisioning and Router lookup.**
-   Server-side sync, idempotent KV contract, staging end-to-end test (gated on KV).
+   Local contract, Router lookup and in-memory tests are done; real KV namespace, write
+   endpoint and staging smoke test are gated on approved infrastructure.
 
 After these six, stop and review before uploads/builds (Phase 5–6).
 

@@ -8,7 +8,7 @@ Multi-tenant SaaS for publishing customer websites on their own subdomains
 > root domain and the dashboard origin both come from validated environment
 > configuration, so renaming the product or moving domains is a config change only.
 
-## Status: Phase 4, Steps 4.1-4.2
+## Status: Phase 4, Steps 4.1-4.3 (4.3 local contract; real KV gated)
 
 Phase 1 (Steps 1.1-1.4) and Phase 2 (Steps 2.1-2.4) are complete. Phase 3 is at Step 3.2a
 (Worker source only; real DNS/route still gated). Phase 4 has started:
@@ -51,9 +51,16 @@ Phase 1 (Steps 1.1-1.4) and Phase 2 (Steps 2.1-2.4) are complete. Phase 3 is at 
   `/dashboard/sites` and `/dashboard/sites/:siteId`: owners/admins create sites, reserve a
   one-level subdomain under `VITE_SITES_ROOT_DOMAIN`, and release a subdomain; members read
   only. **No site content, upload, deployment or serving path exists yet.**
+- **KV route contract (4.3, local part):** `supabase/functions/_shared/cloudflare/site-route.ts`
+  defines the `site:<hostname>` record, validation, serialization and idempotent
+  write/delete helpers; the Router Worker reads an optional `SITES` KV binding and returns
+  `404` for missing/invalid routes or a clearly marked “route is active” placeholder.
+  Only published+active pairs produce routes. **No real KV namespace/binding is created or
+  deployed yet**; the production binding is gated.
 - **Not built yet:** site content/uploads, deploys, custom domains, billing/payments
-  (Phase 11), deployed Workers, DNS records, Cloudflare R2/KV and hosted Supabase
-  deployment. **No demo data, charts, counters or success messages** — nothing is faked.
+  (Phase 11), deployed Workers, DNS records, real Cloudflare R2/KV bindings and hosted
+  Supabase deployment. **No demo data, charts, counters or success messages** — nothing is
+  faked.
 - A full local Supabase stack (Docker) is required for database work **and for
   `pnpm test:e2e`**; see [Supabase local development](#supabase-local-development).
 
@@ -436,6 +443,11 @@ main.tsx → App → ErrorBoundary → AppConfigProvider → AppProviders
   subdomain frees its slot.
 - Subdomains are one-level only (`<label>.<VITE_SITES_ROOT_DOMAIN>`); the database rejects invalid,
   nested, duplicate and reserved labels. No DNS record or Worker route is created per subdomain.
+- The KV route contract lives in `supabase/functions/_shared/cloudflare/site-route.ts`:
+  `site:<hostname>` records are written only for a published site with an active subdomain,
+  and deleted when either condition stops holding. The Router Worker reads an optional
+  `SITES` KV binding; missing/invalid routes return `404`. The real KV namespace/binding is
+  not created yet (approval gate).
 
 ## Cloudflare (server-side foundation and Router Worker scaffold)
 
@@ -479,10 +491,12 @@ rejects the apex, nested labels, invalid DNS labels and reserved infrastructure 
 returns a JSON health response on `/__router/health`, a clearly marked placeholder for a
 valid subdomain, and a `404` for everything else. It fails closed with `503` if
 `SITES_ROOT_DOMAIN` is missing or invalid, allows only `GET`/`HEAD`, and never echoes the
-request host. Site lookup from KV/R2 arrives in Steps 4.3/5.3. Unit tests
-(`tests/unit/worker/router.test.ts`) run in Node against real `Request`/`Response` objects;
-`pnpm worker:dry-run` proves the bundle builds. No deploy, route, DNS or KV binding exists
-yet.
+request host. When a `SITES` KV binding exists it reads `site:<hostname>`; only a valid
+active route is served (a clearly marked placeholder until R2 content serving exists),
+while missing/malformed routes return `404`. With no binding it returns the Step 3.2a
+scaffold response. Unit tests (`tests/unit/worker/`) run in Node against real
+`Request`/`Response` objects and an in-memory KV; `pnpm worker:dry-run` proves the bundle
+builds. No deploy, route, DNS or real KV binding exists yet.
 
 The wildcard DNS plan (`*` AAAA `100::` proxied + `app`/`api`/`www` records, Worker route
 `*.livocal.app/*` → Router Worker, one-level subdomain SSL limitation) is documented in
