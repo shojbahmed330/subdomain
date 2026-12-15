@@ -502,6 +502,7 @@ merging" and select the `ci` check.
 ## Documentation
 
 - [Architecture overview](docs/ARCHITECTURE.md) — control/build/serving planes, marked by status
+- [Roadmap](docs/ROADMAP.md) — completed work, remaining phases, step-by-step plan and gates
 - [Progress log](docs/PROGRESS.md) — what each step shipped and what is next
 - [Full project report](docs/REPORT.md) — consolidated record of all completed steps, decisions and evidence
 
