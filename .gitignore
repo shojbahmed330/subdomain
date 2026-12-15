@@ -15,6 +15,7 @@ test-results/
 blob-report/
 .playwright/
 .wrangler/
+dist-worker/
 
 *.log
 .DS_Store

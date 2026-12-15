@@ -64,14 +64,15 @@ The repository already has a working rhythm. Every step keeps it:
 
 ### 2.1 Completed phases
 
-| Phase                  | Scope                                                                                                                          | Status   | Evidence                                                                    |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------ | -------- | --------------------------------------------------------------------------- |
-| Phase 1, Steps 1.1–1.4 | Vite/React/TypeScript foundation, design tokens, Supabase `profiles` + RLS, email auth, protected dashboard, GitHub Actions CI | **DONE** | 13 RLS checks, auth e2e, green CI; commits `c5566ca` … `2bddc9e`            |
-| Phase 2, Step 2.1      | Organizations, memberships, invitations, `platform_admins`, DB-enforced RBAC, personal organization on signup                  | **DONE** | Migration `20261215090000_create_tenancy.sql`, 51 initial tenancy checks    |
-| Phase 2, Step 2.2      | Organization switcher, team page, invitation acceptance RPC + public invitation page                                           | **DONE** | Migration `20261215120000_add_accept_invitation_rpc.sql`, 66 tenancy checks |
-| Phase 2, Step 2.3      | Dashboard shell context, organization-scoped overview, permission-aware navigation                                             | **DONE** | 20 unit files / 193 tests, 26 e2e tests at that step                        |
-| Phase 2, Step 2.4      | Plans, plan limits, organization plan columns, audit log + seven audit triggers, `check_plan_limit` / `get_plan_limit`         | **DONE** | Migration `20261215130000_add_plans_limits_audit.sql`, 107 tenancy checks   |
-| Phase 3, Step 3.1      | Server-side Cloudflare env validation, framework-agnostic API client, `wrangler.toml` scaffold, import boundary, mocked tests  | **DONE** | Commit `fe10941`; 3 files / 27 new unit tests                               |
+| Phase                  | Scope                                                                                                                          | Status   | Evidence                                                                     |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------ | -------- | ---------------------------------------------------------------------------- |
+| Phase 1, Steps 1.1–1.4 | Vite/React/TypeScript foundation, design tokens, Supabase `profiles` + RLS, email auth, protected dashboard, GitHub Actions CI | **DONE** | 13 RLS checks, auth e2e, green CI; commits `c5566ca` … `2bddc9e`             |
+| Phase 2, Step 2.1      | Organizations, memberships, invitations, `platform_admins`, DB-enforced RBAC, personal organization on signup                  | **DONE** | Migration `20261215090000_create_tenancy.sql`, 51 initial tenancy checks     |
+| Phase 2, Step 2.2      | Organization switcher, team page, invitation acceptance RPC + public invitation page                                           | **DONE** | Migration `20261215120000_add_accept_invitation_rpc.sql`, 66 tenancy checks  |
+| Phase 2, Step 2.3      | Dashboard shell context, organization-scoped overview, permission-aware navigation                                             | **DONE** | 20 unit files / 193 tests, 26 e2e tests at that step                         |
+| Phase 2, Step 2.4      | Plans, plan limits, organization plan columns, audit log + seven audit triggers, `check_plan_limit` / `get_plan_limit`         | **DONE** | Migration `20261215130000_add_plans_limits_audit.sql`, 107 tenancy checks    |
+| Phase 3, Step 3.1      | Server-side Cloudflare env validation, framework-agnostic API client, `wrangler.toml` scaffold, import boundary, mocked tests  | **DONE** | Commit `fe10941`; 3 files / 27 new unit tests                                |
+| Phase 3, Step 3.2a     | Router Worker source, host validation, health/placeholder, Wrangler devDependency + dry-run, 15 Node unit tests                | **DONE** | `workers/router/`, `tests/unit/worker/router.test.ts`, `pnpm worker:dry-run` |
 
 ### 2.2 What exists in the repository today
 
@@ -165,18 +166,18 @@ Invariants for every remaining phase:
 
 ## 4. Phase overview
 
-| Phase                                  | Outcome                                                    | Status                        | Depends on | Approval gate                                   |
-| -------------------------------------- | ---------------------------------------------------------- | ----------------------------- | ---------- | ----------------------------------------------- |
-| 3. Cloudflare base                     | Wildcard DNS, Router Worker, deploy pipeline               | **3.1 DONE; 3.2–3.3 PLANNED** | 3.1        | **GATE** for real DNS/Worker resources          |
-| 4. Sites, subdomains, serving metadata | Tenant sites + reserved subdomains, KV routing             | **PLANNED**                   | 3.2, 2.4   | DB only; staging resources gated                |
-| 5. Content ingestion and R2 storage    | Upload, validate and store static artefacts                | **PLANNED**                   | 4.x        | **GATE** for R2 bucket                          |
-| 6. Build plane                         | GitHub connect, isolated builds, artefacts                 | **PLANNED**                   | 5.x        | **DECISION + GATE** for queue/containers        |
-| 7. Deployments and rollback            | Versioned deploys, status, rollback, history               | **PLANNED**                   | 6.x        | No new external resource                        |
-| 8. Custom domains                      | Connect, verify, certify and route customer domains        | **PLANNED**                   | 3.2, 7.x   | **DECISION + GATE** for TLS/Cloudflare for SaaS |
-| 9. Dashboard completion                | Sites/Domains/Deploys screens, real overview, audit viewer | **PLANNED**                   | 4.x–8.x    | No new external resource                        |
-| 10. Security and operations hardening  | Abuse limits, headers, monitoring, backups, admin tooling  | **PLANNED**                   | 9.x        | **GATE** for production monitoring              |
-| 11. Billing and plans                  | Paid subscriptions, plan changes, invoices, entitlements   | **PLANNED**                   | 9.x        | **DECISION + GATE** for payment provider        |
-| 12. Production launch                  | Hosted Supabase, production Cloudflare, release, on-call   | **PLANNED**                   | 10.x, 11.x | **GATE** for every production resource          |
+| Phase                                  | Outcome                                                    | Status                              | Depends on | Approval gate                                   |
+| -------------------------------------- | ---------------------------------------------------------- | ----------------------------------- | ---------- | ----------------------------------------------- |
+| 3. Cloudflare base                     | Wildcard DNS, Router Worker, deploy pipeline               | **3.1–3.2a DONE; 3.2b–3.3 PLANNED** | 3.1        | **GATE** for real DNS/Worker resources          |
+| 4. Sites, subdomains, serving metadata | Tenant sites + reserved subdomains, KV routing             | **PLANNED**                         | 3.2, 2.4   | DB only; staging resources gated                |
+| 5. Content ingestion and R2 storage    | Upload, validate and store static artefacts                | **PLANNED**                         | 4.x        | **GATE** for R2 bucket                          |
+| 6. Build plane                         | GitHub connect, isolated builds, artefacts                 | **PLANNED**                         | 5.x        | **DECISION + GATE** for queue/containers        |
+| 7. Deployments and rollback            | Versioned deploys, status, rollback, history               | **PLANNED**                         | 6.x        | No new external resource                        |
+| 8. Custom domains                      | Connect, verify, certify and route customer domains        | **PLANNED**                         | 3.2, 7.x   | **DECISION + GATE** for TLS/Cloudflare for SaaS |
+| 9. Dashboard completion                | Sites/Domains/Deploys screens, real overview, audit viewer | **PLANNED**                         | 4.x–8.x    | No new external resource                        |
+| 10. Security and operations hardening  | Abuse limits, headers, monitoring, backups, admin tooling  | **PLANNED**                         | 9.x        | **GATE** for production monitoring              |
+| 11. Billing and plans                  | Paid subscriptions, plan changes, invoices, entitlements   | **PLANNED**                         | 9.x        | **DECISION + GATE** for payment provider        |
+| 12. Production launch                  | Hosted Supabase, production Cloudflare, release, on-call   | **PLANNED**                         | 10.x, 11.x | **GATE** for every production resource          |
 
 Recommended order is top-to-bottom. Billing is deliberately late (Phase 11) so payment
 provider, tax and currency decisions do not block the serving/build core.
@@ -192,7 +193,13 @@ provider, tax and currency decisions do not block the serving/build core.
 Already shipped: env validation, API client, `wrangler.toml` scaffold, import boundary,
 27 mocked unit tests, docs. Nothing real was created.
 
-### Step 3.2 — Wildcard DNS and Router Worker skeleton
+### Step 3.2a — Router Worker source and local dry-run (DONE)
+
+Shipped: `workers/router/src/router.ts` + `index.ts`, `wrangler.toml` main entry,
+`wrangler` `4.173.1` devDependency, `worker:dry-run` script, 15 Node unit tests for host
+parsing/health/placeholder/404/405/503, docs. No real Cloudflare resource exists.
+
+### Step 3.2b — Wildcard DNS and Router Worker deploy (GATE; not started)
 
 **Goal:** prove the serving edge exists and can identify a one-level subdomain before any
 site data exists.
@@ -735,9 +742,9 @@ add payment code before this decision.
 
 These are the next concrete units after this roadmap is approved:
 
-1. **Step 3.2a — Router Worker source + tests (no real resources).**
-   Add Wrangler, Worker host parsing/health/placeholder responses, unit tests and dry-run.
-   Safe to do without creating anything in Cloudflare.
+1. **Step 3.2a — Router Worker source + tests (no real resources) — DONE.**
+   `workers/router/`, Wrangler devDependency, dry-run and 15 unit tests shipped without
+   creating anything in Cloudflare.
 2. **Step 3.2b — Staging DNS + Worker route (GATE).**
    Apply the wildcard/`app`/`api`/`www` plan in the approved staging zone, deploy the route,
    verify externally, document rollback.

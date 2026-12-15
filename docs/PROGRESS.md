@@ -656,17 +656,52 @@ Known gaps / open questions:
 - Cloudflare credentials are only documented (`.env.example` placeholders); no real secret
   values are configured anywhere in the repo or local `.env` files.
 
+## Step 3.2a — Router Worker scaffold (complete)
+
+**Status: complete locally and in CI. No Cloudflare resource was created or deployed
+(no DNS records, Worker route, Worker deployment, R2 bucket or KV namespace) and no real
+Cloudflare API call was made.**
+
+Shipped:
+
+- [x] `workers/router/src/router.ts` — pure host parser and request handler:
+      one-level `<label>.<root>` only, apex/outside-root/nested/invalid/reserved/punycode
+      rejection, `SITES_ROOT_DOMAIN` fail-closed `503`, `GET`/`HEAD` only, health JSON,
+      placeholder for valid subdomains, `404` for unknown/reserved without echoing host
+- [x] `workers/router/src/index.ts` — Worker default `fetch` export
+- [x] `tests/unit/worker/router.test.ts` — 15 tests (Node environment, real
+      `Request`/`Response`)
+- [x] `wrangler` `4.173.1` devDependency, `worker:dry-run` script, `wrangler.toml` main
+      entry, `dist-worker/` ignored, `pnpm-workspace.yaml` build-script approvals
+- [x] `tsconfig.json` includes `workers/`; ESLint ignores `dist-worker/`
+
+Design notes:
+
+- **Root `wrangler.toml` + `workers/router/src/`** keeps one account-level config for now;
+  Step 3.2b/3.3 may split if multiple Workers need separate configs.
+- **Reserved labels** are a server-side constant (`admin`, `api`, `app`, `billing`, `cdn`,
+  `dashboard`, `mail`, `status`, `support`, `www`); the list can be overridden in tests.
+- **No KV/R2 binding yet** — valid subdomains get a clearly marked scaffold response; the
+  real lookup arrives in Steps 4.3/5.3.
+- **`SITES_ROOT_DOMAIN`** is the Worker var name; no real value is committed. Step 3.2b
+  must provision it per environment.
+- **Wrangler `4.173.1`** added as devDependency; its `esbuild`/`workerd` postinstalls are
+  approved in `pnpm-workspace.yaml`. Wrangler printed a non-blocking recommendation for
+  the new `cf` CLI; not adopted in this step.
+
+Known gaps / next: Step 3.2b applies staging wildcard DNS + route + deploy behind explicit
+approval; Step 3.3 adds the release pipeline.
+
 ## Next steps (planned)
 
-- **Step 3.2 / 3.3 — Cloudflare DNS and Router Worker**: add Wrangler dependency, Worker
-  source and routes `*.livocal.app/*`, wildcard DNS plan execution (`*` AAAA `100::`
-  proxied + `app`/`api`/`www`), behind explicit approval for real Cloudflare resources.
-- **Step 4.3 / later**: KV/R2 bindings and subdomain provisioning without DNS API calls;
-  sites/subdomains/deployments tables that call `check_plan_limit` before inserts.
-- **Hosted Supabase project + `db push`** for the four local migrations (explicit approval
-  gate), production auth redirect URLs/email templates, and enabling branch protection.
-- **Phase 11**: plans/billing (payment provider not chosen), plan upgrade UI; audit-log
-  viewer later.
+- **Step 3.2b — Cloudflare staging DNS and Worker route (approval gate)**: create wildcard
+  `*` AAAA `100::` proxied plus `app`/`api`/`www` records, route `*.livocal.app/*` to the
+  Router Worker, deploy and verify externally.
+- **Step 3.3 — Worker release pipeline**: PR dry-run, protected deploy, health check,
+  version capture and rollback.
+- **Phase 4 — Sites, subdomains and serving metadata**: schema/RLS/limits, Sites UI, KV
+  provisioning and Router lookup, then R2/content ingestion, build plane, deployments,
+  custom domains, dashboard completion, hardening, billing (Phase 11) and launch.
 
 Planned planes (control, build, serving) and their open questions are tracked in
 [docs/ARCHITECTURE.md](ARCHITECTURE.md).

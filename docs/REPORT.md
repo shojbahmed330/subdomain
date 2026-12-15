@@ -2,12 +2,12 @@
 
 **Date:** 2026-12-15
 **Repository:** `https://github.com/shojbahmed330/subdomain` (branch `main`)
-**Latest commit at time of writing:** the Step 3.1 commit — _feat(cloudflare): add server-side cloudflare client, env validation and wrangler scaffold_ (see `git log -1`)
-**CI status on that commit:** verified green (see commit history / CI run recorded in the Step 3.1 completion report)
+**Latest commit at time of writing:** the Step 3.2a commit — _feat(worker): add router worker scaffold with host validation and dry-run_ (see `git log -1`)
+**CI status on that commit:** verified green (see commit history / CI run recorded in the Step 3.2a completion report)
 
 This document is the consolidated record of everything built so far: Phase 1
-(Foundation, Steps 1.1–1.4), Phase 2 (Tenancy, Steps 2.1–2.4) and Phase 3, Step 3.1
-(Cloudflare server-side foundation). For forward-looking
+(Foundation, Steps 1.1–1.4), Phase 2 (Tenancy, Steps 2.1–2.4) and Phase 3, Steps 3.1–3.2a
+(Cloudflare server-side foundation and Router Worker scaffold). For forward-looking
 plans see [ARCHITECTURE.md](ARCHITECTURE.md); for per-step notes see
 [PROGRESS.md](PROGRESS.md); for working rules see [AGENTS.md](../AGENTS.md).
 
@@ -27,18 +27,19 @@ plans see [ARCHITECTURE.md](ARCHITECTURE.md); for per-step notes see
 | Phase 2 — Step 2.3 Dashboard shell org context, organization-scoped overview, permission-aware nav | **Done**                                  |
 | Phase 2 — Step 2.4 Plan limits and audit log                                                       | **Done**                                  |
 | Phase 3 — Step 3.1 Cloudflare server-side foundation (client, env validation, wrangler scaffold)   | **Done**                                  |
+| Phase 3 — Step 3.2a Router Worker source, host validation, Wrangler dry-run                        | **Done**                                  |
 | Hosted Supabase project / production deploy                                                        | **Not started** (needs explicit approval) |
-| Real Cloudflare resources (DNS records, Worker routes, R2/KV) — Phase 3 Steps 3.2–3.3 / 4.3        | **Not started** (planned)                 |
+| Real Cloudflare resources (DNS records, Worker route/deploy, R2/KV) — Steps 3.2b–3.3 / 4.3         | **Not started** (planned)                 |
 
 **Latest verification snapshot (local + CI):**
 
 - `pnpm install --frozen-lockfile` — exit 0
 - `pnpm check` — typecheck, ESLint (`--max-warnings 0`), Prettier check, Vitest
-  **23 files / 220 tests passed**, production build succeeded
+  **24 files / 235 tests passed**, production build succeeded
 - `pnpm test:e2e` — **26 Playwright tests passed**, 0 skipped
 - `pnpm verify:rls` — **13/13** profile RLS checks passed
 - `pnpm verify:tenancy` — **107/107** tenancy RLS/RBAC/invitation/plan/audit checks passed
-  (66 existing + 41 Step 2.4 checks; no DB changes in Step 3.1)
+  (66 existing + 41 Step 2.4 checks; no DB changes in Steps 3.1–3.2a)
 - GitHub Actions `ci` job — **success**, including db reset, e2e, RLS and tenancy
   verification against a local Supabase stack provisioned on the runner
 
@@ -61,14 +62,14 @@ and billing.
 
 **Planes (see [ARCHITECTURE.md](ARCHITECTURE.md) for detail):**
 
-| Plane           | Responsibility                                                         | Technology                                                                                        | Status                                                                                                       |
-| --------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| Dashboard SPA   | Operator UI, auth pages, organization/team management                  | React, Vite, TypeScript, Tailwind CSS, React Router, TanStack Query, React Hook Form, Zod, Lucide | **BUILT** (shell, auth, tenancy UI)                                                                          |
-| Control plane   | Tenancy, auth, metadata, RLS, RBAC                                     | Supabase local (Postgres, Auth, PostgREST)                                                        | **BUILT** for profiles, organizations, memberships, invitations, platform admins; hosted project **PLANNED** |
-| Cloudflare base | Server-side Cloudflare env validation + API client (no real resources) | Cloudflare API client scaffold + `wrangler.toml`                                                  | **BUILT (Step 3.1)** scaffolding only; **PLANNED**: DNS records, Router Worker, R2/KV (Steps 3.2–3.3, 4.3)   |
-| Build plane     | Pull/build customer sites in isolation                                 | Cloudflare Workers/Containers/Queues/R2                                                           | **PLANNED**                                                                                                  |
-| Serving plane   | Serve published sites on subdomains/custom domains                     | Cloudflare Workers/R2/KV                                                                          | **PLANNED**                                                                                                  |
-| CI              | Lint, typecheck, tests, build, e2e, RLS                                | GitHub Actions + Docker local Supabase                                                            | **BUILT**                                                                                                    |
+| Plane           | Responsibility                                                            | Technology                                                                                        | Status                                                                                                       |
+| --------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Dashboard SPA   | Operator UI, auth pages, organization/team management                     | React, Vite, TypeScript, Tailwind CSS, React Router, TanStack Query, React Hook Form, Zod, Lucide | **BUILT** (shell, auth, tenancy UI)                                                                          |
+| Control plane   | Tenancy, auth, metadata, RLS, RBAC                                        | Supabase local (Postgres, Auth, PostgREST)                                                        | **BUILT** for profiles, organizations, memberships, invitations, platform admins; hosted project **PLANNED** |
+| Cloudflare base | Server-side Cloudflare env validation + API client + Router Worker source | Cloudflare API client scaffold + `workers/router/` + `wrangler.toml`                              | **BUILT (Steps 3.1–3.2a)**; **PLANNED**: DNS records, Worker route/deploy, R2/KV (Steps 3.2b–3.3, 4.3)       |
+| Build plane     | Pull/build customer sites in isolation                                    | Cloudflare Workers/Containers/Queues/R2                                                           | **PLANNED**                                                                                                  |
+| Serving plane   | Serve published sites on subdomains/custom domains                        | Cloudflare Workers/R2/KV                                                                          | **PLANNED**                                                                                                  |
+| CI              | Lint, typecheck, tests, build, e2e, RLS                                   | GitHub Actions + Docker local Supabase                                                            | **BUILT**                                                                                                    |
 
 **Stack versions (exact pins in `package.json` / lockfile):**
 
@@ -115,9 +116,10 @@ supabase/
     env.ts                    Zod validation of CLOUDFLARE_* from process.env
     cloudflare/client.ts      framework-agnostic Cloudflare API client (verifyToken, zones, DNS records)
   README.md                   local Supabase notes and rules
-wrangler.toml                 Cloudflare Workers config scaffold (name + compatibility_date only)
+wrangler.toml                 Cloudflare Workers config (name, main, compatibility_date only)
+workers/router/               Router Worker source (host parsing, health, placeholder; no deploy yet)
 tests/
-  unit/                       Vitest + React Testing Library (23 files, 220 tests)
+  unit/                       Vitest + React Testing Library (24 files, 235 tests)
   e2e/                        Playwright (6 spec files, 26 tests) + support helpers
 ```
 
@@ -488,6 +490,27 @@ changes; no new dependencies.
   Worker route plan, no-DNS-call-per-subdomain rule, one-level SSL limitation, server-side
   credential rule), `AGENTS.md` Cloudflare rules, `docs/PROGRESS.md`.
 
+### Step 3.2a — Router Worker scaffold
+
+Source, tests and local dry-run only; no Worker is deployed and no DNS/route exists.
+
+- `workers/router/src/router.ts`: normalises `Host` (case, port, trailing dot); accepts only
+  `<label>.<root>`; rejects apex, outside-root, nested, invalid and reserved labels
+  (`app`, `api`, `www`, `admin`, `mail`, `dashboard`, `status`, `cdn`, `support`, `billing`)
+  and `xn--` punycode; fails closed with `503` when `SITES_ROOT_DOMAIN` is missing/invalid;
+  `GET`/`HEAD` only; `/__router/health` JSON; placeholder for valid subdomains; `404`
+  otherwise without echoing the host.
+- `workers/router/src/index.ts`: Worker default `fetch` export delegating with
+  `env.SITES_ROOT_DOMAIN`.
+- `wrangler.toml`: `main` points at the Worker; still no account/zone ids, routes or
+  bindings. `wrangler` `4.173.1` devDependency; `pnpm worker:dry-run` bundles locally to
+  git-ignored `dist-worker/`; `pnpm-workspace.yaml` records approved `esbuild`/`workerd`
+  postinstalls.
+- `tests/unit/worker/router.test.ts`: 15 Node-environment tests against real
+  `Request`/`Response` (host parsing, reserved/nested/invalid labels, health, placeholder,
+  404/405/503, HEAD, default export).
+- No database, frontend or dependency beyond Wrangler.
+
 ---
 
 ## 6. Database summary (control plane)
@@ -611,11 +634,12 @@ cache entries; mutations invalidate the affected org queries and refresh organiz
 
 ## 9. Testing and CI details
 
-- **Unit/integration (Vitest + React Testing Library, jsdom):** 23 files / 220 tests — env
+- **Unit/integration (Vitest + React Testing Library, jsdom):** 24 files / 235 tests — env
   schema, routing, error boundary, config error screen, mobile drawer, auth schemas/API/
   provider/guards/pages/redirects, organizations schemas/API/error mapping/provider/
   switcher/team page/invitation page, dashboard overview/shell, Cloudflare server env
-  validation, Cloudflare API client (mocked fetch) and server-side import boundary.
+  validation, Cloudflare API client (mocked fetch), server-side import boundary and the
+  Router Worker host/handler tests (Node environment).
 - **E2E (Playwright, Chromium, real local Supabase):** 26 tests across `landing`,
   `dashboard` (desktop + 360px mobile keyboard drawer and overflow), `not-found`,
   `auth` (sign-up/sign-in/wrong password/sign-out/forgot/reset guard/callback/360px),
@@ -637,22 +661,23 @@ cache entries; mutations invalidate the affected org queries and refresh organiz
 
 ## 10. Commit history
 
-| Commit            | Date       | Message                                                                                   |
-| ----------------- | ---------- | ----------------------------------------------------------------------------------------- |
-| `c5566ca`         | 2026-12-14 | feat: phase 1 step 1.1 application foundation                                             |
-| `cba4616`         | 2026-12-14 | docs: record step 1.1 verification evidence and normalise line endings                    |
-| `6aade36`         | 2026-12-14 | refactor: resolve home route from path constants                                          |
-| `544f52c`         | 2026-12-14 | chore: add agent operating rules and de-risk public test fixture                          |
-| `1d84032`         | 2026-12-14 | fix: remove local path from agent rules                                                   |
-| `ffc6c77`         | 2026-12-14 | feat(control-plane): add supabase profiles schema, rls, generated types and typed client  |
-| `261cc22`         | 2026-12-15 | feat(auth): add supabase auth flows and protect the dashboard                             |
-| `2bddc9e`         | 2026-12-15 | ci: add github actions pipeline with local supabase e2e and rls checks                    |
-| `9def547`         | 2026-12-15 | docs: record green ci run for step 1.4                                                    |
-| `480ed26`         | 2026-12-15 | feat(tenancy): add organizations, memberships, invitations and rbac with rls              |
-| `e5bacc3`         | 2026-12-15 | feat(organizations): add org switcher, team management and invitation acceptance          |
-| `345e254`         | 2026-12-15 | feat(dashboard): integrate active organization context across shell and overview          |
-| _Step 2.4 commit_ | 2026-12-15 | feat(plans): add plans, plan limits and audit log triggers with rls                       |
-| _Step 3.1 commit_ | 2026-12-15 | feat(cloudflare): add server-side cloudflare client, env validation and wrangler scaffold |
+| Commit             | Date       | Message                                                                                   |
+| ------------------ | ---------- | ----------------------------------------------------------------------------------------- |
+| `c5566ca`          | 2026-12-14 | feat: phase 1 step 1.1 application foundation                                             |
+| `cba4616`          | 2026-12-14 | docs: record step 1.1 verification evidence and normalise line endings                    |
+| `6aade36`          | 2026-12-14 | refactor: resolve home route from path constants                                          |
+| `544f52c`          | 2026-12-14 | chore: add agent operating rules and de-risk public test fixture                          |
+| `1d84032`          | 2026-12-14 | fix: remove local path from agent rules                                                   |
+| `ffc6c77`          | 2026-12-14 | feat(control-plane): add supabase profiles schema, rls, generated types and typed client  |
+| `261cc22`          | 2026-12-15 | feat(auth): add supabase auth flows and protect the dashboard                             |
+| `2bddc9e`          | 2026-12-15 | ci: add github actions pipeline with local supabase e2e and rls checks                    |
+| `9def547`          | 2026-12-15 | docs: record green ci run for step 1.4                                                    |
+| `480ed26`          | 2026-12-15 | feat(tenancy): add organizations, memberships, invitations and rbac with rls              |
+| `e5bacc3`          | 2026-12-15 | feat(organizations): add org switcher, team management and invitation acceptance          |
+| `345e254`          | 2026-12-15 | feat(dashboard): integrate active organization context across shell and overview          |
+| _Step 2.4 commit_  | 2026-12-15 | feat(plans): add plans, plan limits and audit log triggers with rls                       |
+| _Step 3.1 commit_  | 2026-12-15 | feat(cloudflare): add server-side cloudflare client, env validation and wrangler scaffold |
+| _Step 3.2a commit_ | 2026-12-15 | feat(worker): add router worker scaffold with host validation and dry-run                 |
 
 ---
 
@@ -664,10 +689,10 @@ cache entries; mutations invalidate the affected org queries and refresh organiz
   payments/billing are Phase 11 (no Stripe/bKash/Nagad code). Plan changes are possible
   only through trusted SQL / `service_role`. Plan prices/limits are placeholder values
   stored in the `plans`/`plan_limits` tables.
-- **Cloudflare scaffolding only (Step 3.1):** no DNS records (`*` AAAA `100::` proxied,
-  `app`/`api`/`www`), Worker routes `*.livocal.app/*`, Router Worker source, R2/KV bindings
-  or certificates exist yet — Steps 3.2–3.3 and 4.3 behind explicit approval; Wrangler CLI
-  is added as a devDependency in Step 3.2; no `cf:verify` script or Edge Function endpoint.
+- **Cloudflare scaffolding only (Steps 3.1–3.2a):** no DNS records (`*` AAAA `100::`
+  proxied, `app`/`api`/`www`), Worker route `*.livocal.app/*`, deployed Router Worker,
+  R2/KV bindings or certificates exist yet — Steps 3.2b–3.3 and 4.3; Wrangler is installed
+  and `pnpm worker:dry-run` works; no `cf:verify` script or Edge Function endpoint.
   Cloudflare credentials are documented placeholders only — no real values configured.
 - **Hosted Supabase project** has not been created or linked; no `db push`. Production
   requires applying the four migrations, configuring hosted Auth Site URL / redirect URLs

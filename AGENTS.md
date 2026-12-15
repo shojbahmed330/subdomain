@@ -121,6 +121,12 @@ Every completion report must include:
   scripts or CI. `wrangler.toml` must never contain real account/zone ids, routes or
   bindings unless the approved step adds them; do not create real Cloudflare resources
   without explicit approval.
+- Router Worker rules (Step 3.2+): the Worker accepts only one-level `<label>.<root>`
+  hosts, rejects apex/nested/invalid/reserved/punycode labels, fails closed when
+  `SITES_ROOT_DOMAIN` is missing/invalid, never echoes request hosts or secrets, and never
+  executes customer code. Site lookup must not introduce per-subdomain DNS calls; new
+  subdomains change database metadata plus KV only. `pnpm worker:dry-run` must pass for
+  Worker changes; deploys require explicit approval.
 - Database changes require a new migration + `pnpm supabase:types`; never edit an existing
   migration. Run `pnpm verify:rls` and `pnpm verify:tenancy` against the local stack before
   committing schema or policy changes.

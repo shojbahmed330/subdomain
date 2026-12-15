@@ -27,6 +27,7 @@
     "supabase:types": "supabase gen types typescript --schema public > src/types/database.ts && prettier --write src/types/database.ts",
     "verify:rls": "node scripts/verify-rls.mjs",
     "verify:tenancy": "node scripts/verify-tenancy-rls.mjs",
+    "worker:dry-run": "wrangler deploy --dry-run --outdir dist-worker",
     "check": "pnpm run typecheck && pnpm run lint && pnpm run format:check && pnpm run test && pnpm run build"
   },
   "dependencies": {
@@ -63,6 +64,7 @@
     "typescript": "5.9.3",
     "typescript-eslint": "8.75.0",
     "vite": "8.4.2",
-    "vitest": "5.1.2"
+    "vitest": "5.1.2",
+    "wrangler": "4.173.1"
   }
 }
