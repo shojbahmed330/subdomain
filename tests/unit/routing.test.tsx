@@ -42,18 +42,22 @@ describe('routing', () => {
     expect(screen.queryByRole('heading', { name: 'Overview' })).toBeNull();
   });
 
-  it('marks unbuilt dashboard sections as unavailable instead of linking them', async () => {
+  it('links built sections and marks unbuilt dashboard sections as unavailable', async () => {
     renderAtPath('/dashboard', { auth: authenticatedAuth() });
     await screen.findByRole('heading', { level: 1, name: 'Overview' });
 
     const sidebar = screen.getByRole('complementary', { name: 'Dashboard sidebar' });
 
-    for (const label of ['Sites', 'Domains', 'Deploys', 'Billing']) {
+    expect(within(sidebar).getByRole('link', { name: 'Sites' })).toHaveAttribute(
+      'href',
+      '/dashboard/sites',
+    );
+    for (const label of ['Domains', 'Deploys', 'Billing']) {
       expect(within(sidebar).queryByRole('link', { name: label })).toBeNull();
     }
-    expect(within(sidebar).getAllByText('Coming soon')).toHaveLength(4);
+    expect(within(sidebar).getAllByText('Coming soon')).toHaveLength(3);
     expect(
-      within(sidebar).getAllByText('Sites')[0]?.closest('[aria-disabled="true"]'),
+      within(sidebar).getAllByText('Domains')[0]?.closest('[aria-disabled="true"]'),
     ).not.toBeNull();
   });
 

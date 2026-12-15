@@ -18,19 +18,20 @@ Two hard constraints shape every plane below:
 
 ## 2. Planes
 
-| Plane         | Responsibility                                          | Technology                                                                 | Status                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| ------------- | ------------------------------------------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Dashboard SPA | Operator UI: overview, sites, domains, deploys, billing | React, Vite, TypeScript, Tailwind, React Router, TanStack Query, RHF + Zod | **BUILT**: shell, routing, tokens, env validation, error handling, auth pages, AuthProvider and ProtectedRoute, organization switcher, active-organization context in the shell, permission-aware navigation, organization-scoped overview, team management page, invitation acceptance page. Screens for sites/domains/deploys/billing are **PLANNED**                                                                                                                                                                                                                                                                                          |
-| Control plane | Tenancy, auth, metadata, jobs, RLS, consent/audit       | Supabase (Postgres, Auth, RLS, Storage, Edge Functions)                    | **BUILT**: `profiles` table + auth flows (email sign-up/sign-in/sign-out/password reset), tenancy schema (`organizations`, `organization_members`, `invitations`, `platform_admins`) with RLS, DB-enforced RBAC and personal-org trigger, generated types, typed browser client. Tenancy **UI** (org switcher, team management, invitations) is **BUILT** for Steps 2.1-2.2; plans, plan limits (`plans`, `plan_limits`, `check_plan_limit`, `get_plan_limit`) and immutable `audit_logs` with owner/admin read access are **BUILT** for Step 2.4; payments/billing (Phase 11), other tables (sites, domains) and Edge Functions are **PLANNED** |
-| Build plane   | Pull a customer's site, install, build, store artefacts | Cloudflare Workers, Containers, Queues, R2                                 | **PLANNED**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| Serving plane | Serve published sites on subdomains and custom domains  | Cloudflare Workers, R2, KV                                                 | **PLANNED**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| Edge/DNS      | Wildcard DNS, custom-domain validation, certificates    | Cloudflare                                                                 | **BUILT (Steps 3.1–3.2a)**: server-side env validation, API client, Router Worker source + host validation/tests and `wrangler.toml`; **PLANNED**: real DNS records, Worker route/deploy, R2/KV and certificates (Steps 3.2b–3.3, 4.3)                                                                                                                                                                                                                                                                                                                                                                                                           |
-| CI            | Typecheck, lint, format, unit tests, build, e2e, RLS    | GitHub Actions                                                             | **BUILT**: `.github/workflows/ci.yml` â€” one sequential `ci` job on push/PR to `main`; local Supabase stack provisioned on the runner                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| Plane         | Responsibility                                          | Technology                                                                 | Status                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| ------------- | ------------------------------------------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Dashboard SPA | Operator UI: overview, sites, domains, deploys, billing | React, Vite, TypeScript, Tailwind, React Router, TanStack Query, RHF + Zod | **BUILT**: shell, routing, tokens, env validation, error handling, auth pages, AuthProvider and ProtectedRoute, organization switcher, active-organization context in the shell, permission-aware navigation, organization-scoped overview, team management page, invitation acceptance page, sites list/detail and subdomain reserve/release. Screens for domains/deploys/billing are **PLANNED**                                                                                                                                                                                                                                                                                                                                                                       |
+| Control plane | Tenancy, auth, metadata, jobs, RLS, consent/audit       | Supabase (Postgres, Auth, RLS, Storage, Edge Functions)                    | **BUILT**: `profiles` table + auth flows (email sign-up/sign-in/sign-out/password reset), tenancy schema (`organizations`, `organization_members`, `invitations`, `platform_admins`) with RLS, DB-enforced RBAC and personal-org trigger, generated types, typed browser client. Tenancy **UI** (org switcher, team management, invitations) is **BUILT** for Steps 2.1-2.2; plans, plan limits (`plans`, `plan_limits`, `check_plan_limit`, `get_plan_limit`) and immutable `audit_logs` with owner/admin read access are **BUILT** for Step 2.4; `sites` + `subdomains` with RLS, plan-limit triggers, integrity checks and audit are **BUILT** for Steps 4.1-4.2; payments/billing (Phase 11), other tables (domains, deployments) and Edge Functions are **PLANNED** |
+| Build plane   | Pull a customer's site, install, build, store artefacts | Cloudflare Workers, Containers, Queues, R2                                 | **PLANNED**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| Serving plane | Serve published sites on subdomains and custom domains  | Cloudflare Workers, R2, KV                                                 | **PLANNED**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| Edge/DNS      | Wildcard DNS, custom-domain validation, certificates    | Cloudflare                                                                 | **BUILT (Steps 3.1–3.2a)**: server-side env validation, API client, Router Worker source + host validation/tests and `wrangler.toml`; **PLANNED**: real DNS records, Worker route/deploy, R2/KV and certificates (Steps 3.2b–3.3, 4.3)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| CI            | Typecheck, lint, format, unit tests, build, e2e, RLS    | GitHub Actions                                                             | **BUILT**: `.github/workflows/ci.yml` â€” one sequential `ci` job on push/PR to `main`; local Supabase stack provisioned on the runner                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 
 The dashboard talks to Supabase Auth (`/auth/v1`) and PostgREST (`/rest/v1`) on the local
-Supabase stack when a user signs in, signs up, resets a password or loads their profile. The
-Cloudflare API client exists as server-side scaffolding but is not called anywhere yet; no
-build or serving plane exists and no hosted Supabase project is configured.
+Supabase stack when a user signs in, signs up, resets a password, loads their profile or
+manages sites/subdomains. The Cloudflare API client exists as server-side scaffolding but is
+not called anywhere yet; no build or serving plane exists and no hosted Supabase project is
+configured.
 
 ## 3. Repository layout (BUILT)
 
@@ -49,6 +50,7 @@ src/
   features/
     auth/              AuthProvider, ProtectedRoute, auth API boundary, schemas, pages
     organizations/     OrganizationProvider, OrganizationSwitcher, TeamPage, InvitationPage, api, schemas
+    sites/             SitesPage, SiteDetailPage, typed sites/subdomains API, schemas
     landing/           public page
     dashboard/         layout, nav model, mobile drawer, account/sign-out, overview screen
     errors/            not-found, route error, configuration error
@@ -62,7 +64,7 @@ src/
   types/database.ts    generated from the local Supabase schema
 supabase/
   config.toml          local stack: ports 54421/54422, auth, disabled services
-  migrations/*.sql     schema, triggers and RLS policies
+  migrations/*.sql     five migrations: profiles, tenancy, invitations, plans/limits/audit, sites/subdomains
   functions/_shared/   server-side Edge Function scaffolding only (no endpoints yet):
     env.ts             Zod validation of CLOUDFLARE_* from process.env
     cloudflare/client.ts  framework-agnostic Cloudflare API client (verifyToken, zones, DNS records)
@@ -434,7 +436,49 @@ The personal-organization slug fix only affects new signups; users created befor
 in a local database without a personal organization keep their (empty) state until they
 create an organization.
 
-## 7. Planned data flow (PLANNED)
+## 7. Sites and subdomains (Phase 4, Steps 4.1–4.2) (BUILT; content/serving PLANNED)
+
+Migration `supabase/migrations/20261215140000_add_sites_subdomains.sql`:
+
+- **`sites`:** `id`, `organization_id` (cascade), `name` (1-80), `slug` (lowercase 1-24,
+  no `--`), `status` (`draft`/`published`/`suspended`/`deleted`), `created_by`
+  (defaults to `auth.uid()`, immutable), timestamps. Unique `(organization_id, slug)`.
+  Clients have SELECT/INSERT/UPDATE but no DELETE; soft delete is `status = deleted`.
+- **`subdomains`:** `site_id` + `organization_id` (cascade), `label` (one DNS label,
+  no `--`, reserved infrastructure labels rejected), `root_domain` (bare lowercase),
+  generated `hostname = label || '.' || root_domain` (globally unique), `is_primary`
+  (at most one per site), `status` (`reserved`/`active`/`disabled`), `created_by`,
+  timestamps. Created disabled rows are rejected.
+- **RLS:** members read their organization's rows; owners/admins insert/update. Policies
+  use `is_org_member`/`is_org_admin`. No client DELETE grants/policies.
+- **Plan limits:** `BEFORE INSERT` triggers take a per-organization advisory lock, count
+  non-deleted sites (`websites` key) or non-disabled subdomains (`subdomains` key), and call
+  `public.check_plan_limit(...)`. The free plan therefore allows one website and one
+  subdomain; releasing a subdomain frees its slot.
+- **Integrity triggers:** site `organization_id`/`created_by` and subdomain
+  `site_id`/`organization_id`/`created_by` are immutable; subdomain organization must match
+  its site; deleted sites and disabled subdomains cannot be created.
+- **Audit:** `site.created`, `site.updated`, `site.deleted`, `subdomain.created`,
+  `subdomain.updated`, `subdomain.released` through the existing security-definer
+  `record_audit_log`, metadata limited to status/primary flags.
+- **Verification:** `pnpm verify:tenancy` now has 133 checks, including cross-tenant site
+  and subdomain isolation, creator spoofing, invalid/reserved/nested labels, duplicate
+  hostnames, free-plan limits for both tables, quota release, soft delete and audit rows.
+
+Dashboard (`src/features/sites/`):
+
+- `/dashboard/sites` — organization-scoped list + create form (owners/admins); members
+  read-only; no fake counts.
+- `/dashboard/sites/:siteId` — site details, subdomain list, reserve/release actions; the
+  preview uses `VITE_SITES_ROOT_DOMAIN`; errors map plan-limit/conflict/RLS/invalid cases.
+- Navigation now links Sites; Domains/Deploys/Billing remain inert “Coming soon”.
+- e2e `tests/e2e/sites.spec.ts` covers create → reserve → reload persistence → free-plan
+  limit → list. Unit tests cover schemas, slug generation and the typed API layer.
+
+Not built: site content/upload, R2, builds, deployments, custom domains, per-subdomain
+serving and DNS — later phases.
+
+## 8. Planned data flow (PLANNED)
 
 ```text
 Dashboard SPA â”€â”€HTTPSâ”€â”€â–¶ Supabase Auth â”€â”€JWTâ”€â”€â–¶ Postgres (RLS per tenant)
@@ -457,7 +501,7 @@ Open questions recorded for later steps (not decided here):
   lookups) without weakening the per-user profile policies.
 - Hosted Supabase redirect URLs and email templates for production (an approval gate).
 
-## 8. CI pipeline (BUILT)
+## 9. CI pipeline (BUILT)
 
 `.github/workflows/ci.yml` runs on `ubuntu-latest` for every push to `main` and every pull
 request targeting `main`. One sequential `ci` job keeps the pipeline simple and lets the
@@ -484,7 +528,7 @@ checkout â†’ pnpm (12.27.0) â†’ node (.nvmrc, cache: pnpm) â†’ pn
 - **Branch protection** is a manual one-time setting on GitHub (`ci` check required on
   `main`); it is not configured by code.
 
-## 9. Cloudflare Base (Phase 3)
+## 10. Cloudflare Base (Phase 3)
 
 ### Step 3.1 — Server-side foundation (BUILT; DNS/Workers PLANNED)
 
@@ -588,13 +632,15 @@ Known gaps: real wildcard DNS records (`*` AAAA `100::` proxied, `app`/`api`/`ww
 `*.livocal.app/*` route and the Worker deploy are gated for Step 3.2b; KV/R2 lookup is
 Steps 4.3/5.3.
 
-## 10. Non-goals for this step
+## 11. Non-goals for this step
 
-No Edge Function endpoints (`index.ts` with `serve()`), Workers, Worker routes, Cloudflare
-API calls, DNS records, R2/KV bindings, payment/billing integration (Phase 11), uploads,
-analytics, demo data, or tables beyond `public.profiles`, `public.organizations`,
-`public.organization_members`, `public.invitations`, `public.platform_admins`,
-`public.plans`, `public.plan_limits` and `public.audit_logs`. No sites/domains tables yet,
-no plan/billing UI and no audit-log viewer; plan limits are not yet enforced on any insert
-path. Authentication UI exists for email/password only (no OAuth, MFA or magic links).
+No Edge Function endpoints (`index.ts` with `serve()`), deployed Workers, Worker routes,
+Cloudflare API calls, DNS records, R2/KV bindings, payment/billing integration (Phase 11),
+uploads, deployments, custom domains, analytics, demo data, or tables beyond
+`public.profiles`, `public.organizations`, `public.organization_members`,
+`public.invitations`, `public.platform_admins`, `public.plans`, `public.plan_limits`,
+`public.audit_logs`, `public.sites` and `public.subdomains`. No domains/deployments tables
+yet, no plan/billing UI and no audit-log viewer; site/subdomain plan limits are enforced,
+but there is no site content/serving path. Authentication UI exists for email/password only
+(no OAuth, MFA or magic links).
 Anything not marked **BUILT** above is documentation of intent only.

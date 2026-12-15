@@ -32,13 +32,17 @@ describe('dashboard shell organization context', () => {
       '/dashboard/team',
     );
     expect(within(sidebar).getByRole('link', { name: 'Overview' })).toBeInTheDocument();
+    expect(within(sidebar).getByRole('link', { name: 'Sites' })).toHaveAttribute(
+      'href',
+      '/dashboard/sites',
+    );
 
     // Unbuilt sections stay disabled and labelled.
-    expect(sidebar.querySelectorAll('[aria-disabled="true"]')).toHaveLength(4);
-    for (const label of ['Sites', 'Domains', 'Deploys', 'Billing']) {
+    expect(sidebar.querySelectorAll('[aria-disabled="true"]')).toHaveLength(3);
+    for (const label of ['Domains', 'Deploys', 'Billing']) {
       expect(within(sidebar).queryByRole('link', { name: label })).toBeNull();
     }
-    expect(within(sidebar).getAllByText('Coming soon')).toHaveLength(4);
+    expect(within(sidebar).getAllByText('Coming soon')).toHaveLength(3);
 
     // The shell never renders admin-only actions itself.
     expect(within(sidebar).queryByText(/Invite member/i)).toBeNull();

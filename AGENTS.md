@@ -96,6 +96,16 @@ Every completion report must include:
   organization list elsewhere, and keep organization-scoped TanStack Query keys prefixed
   with `['organizations', orgId, ...]` so switching clears stale data. Active organization
   selection is persisted per user (`livocal:active-org-id:<userId>`), never unscoped.
+- Sites/subdomain rules (Phase 4+): every site/subdomain carries `organization_id`; members
+  read, owners/admins create/update, and clients never get DELETE (soft delete via
+  `sites.status = 'deleted'`; release via `subdomains.status = 'disabled'`). Never bypass
+  the database plan-limit triggers; site inserts use the `websites` limit key and subdomain
+  inserts use `subdomains`, under the per-organization advisory lock. Subdomains are
+  one-level only (`<label>.<root_domain>`): reject nested labels, `--`, punycode and
+  reserved infrastructure labels, never create a DNS record per subdomain, and never trust a
+  client-supplied hostname/root domain. `created_by`, `organization_id`, `site_id` and the
+  hostname/root domain are immutable after insert. Site/subdomain errors must be mapped to
+  static messages (never raw Postgres text), and no site content/serving path exists yet.
 - Plans, limits and audit rules: all plan limit checks must go through
   `public.check_plan_limit(org_id, limit_key, current_count)` (and `get_plan_limit` for
   display); never hardcode limit numbers in application code — read the `plans` /

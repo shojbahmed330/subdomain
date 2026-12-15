@@ -53,7 +53,7 @@ describe('DashboardOverview', () => {
     expect(screen.queryByText(/storage used|deployments this month|uptime/i)).toBeNull();
 
     // Future sections are disabled with a "Coming soon" label and no numbers.
-    for (const label of ['Sites', 'Domains', 'Deploys', 'Billing']) {
+    for (const label of ['Domains', 'Deploys', 'Billing']) {
       const item = screen.getByText(label);
       expect(item).toHaveAttribute('aria-disabled', 'true');
       expect(item.closest('li')).toHaveTextContent('Coming soon');

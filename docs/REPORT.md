@@ -2,12 +2,13 @@
 
 **Date:** 2026-12-15
 **Repository:** `https://github.com/shojbahmed330/subdomain` (branch `main`)
-**Latest commit at time of writing:** the Step 3.2a commit — _feat(worker): add router worker scaffold with host validation and dry-run_ (see `git log -1`)
-**CI status on that commit:** verified green (see commit history / CI run recorded in the Step 3.2a completion report)
+**Latest commit at time of writing:** the Step 4.2 commit — _feat(sites): add sites and subdomains with rls, plan limits and dashboard screens_ (see `git log -1`)
+**CI status on that commit:** verified green (see commit history / CI run recorded in the Step 4.2 completion report)
 
 This document is the consolidated record of everything built so far: Phase 1
-(Foundation, Steps 1.1–1.4), Phase 2 (Tenancy, Steps 2.1–2.4) and Phase 3, Steps 3.1–3.2a
-(Cloudflare server-side foundation and Router Worker scaffold). For forward-looking
+(Foundation, Steps 1.1–1.4), Phase 2 (Tenancy, Steps 2.1–2.4) and Phase 3/4
+(Cloudflare Router Worker scaffold and sites/subdomains, Steps 3.1–3.2a and 4.1–4.2).
+For forward-looking
 plans see [ARCHITECTURE.md](ARCHITECTURE.md); for per-step notes see
 [PROGRESS.md](PROGRESS.md); for working rules see [AGENTS.md](../AGENTS.md).
 
@@ -28,6 +29,8 @@ plans see [ARCHITECTURE.md](ARCHITECTURE.md); for per-step notes see
 | Phase 2 — Step 2.4 Plan limits and audit log                                                       | **Done**                                  |
 | Phase 3 — Step 3.1 Cloudflare server-side foundation (client, env validation, wrangler scaffold)   | **Done**                                  |
 | Phase 3 — Step 3.2a Router Worker source, host validation, Wrangler dry-run                        | **Done**                                  |
+| Phase 4 — Step 4.1 Sites/subdomains schema, RLS, plan limits and audit                             | **Done**                                  |
+| Phase 4 — Step 4.2 Sites list/detail UI, subdomain reserve/release, API + tests                    | **Done**                                  |
 | Hosted Supabase project / production deploy                                                        | **Not started** (needs explicit approval) |
 | Real Cloudflare resources (DNS records, Worker route/deploy, R2/KV) — Steps 3.2b–3.3 / 4.3         | **Not started** (planned)                 |
 
@@ -35,11 +38,11 @@ plans see [ARCHITECTURE.md](ARCHITECTURE.md); for per-step notes see
 
 - `pnpm install --frozen-lockfile` — exit 0
 - `pnpm check` — typecheck, ESLint (`--max-warnings 0`), Prettier check, Vitest
-  **24 files / 235 tests passed**, production build succeeded
-- `pnpm test:e2e` — **26 Playwright tests passed**, 0 skipped
+  **26 files / 273 tests passed**, production build succeeded
+- `pnpm test:e2e` — **27 Playwright tests passed**, 0 skipped
 - `pnpm verify:rls` — **13/13** profile RLS checks passed
-- `pnpm verify:tenancy` — **107/107** tenancy RLS/RBAC/invitation/plan/audit checks passed
-  (66 existing + 41 Step 2.4 checks; no DB changes in Steps 3.1–3.2a)
+- `pnpm verify:tenancy` — **133/133** tenancy RLS/RBAC/invitation/plan/site checks passed
+  (66 existing + 41 Step 2.4 + 26 Step 4.1)
 - GitHub Actions `ci` job — **success**, including db reset, e2e, RLS and tenancy
   verification against a local Supabase stack provisioned on the runner
 
@@ -62,14 +65,14 @@ and billing.
 
 **Planes (see [ARCHITECTURE.md](ARCHITECTURE.md) for detail):**
 
-| Plane           | Responsibility                                                            | Technology                                                                                        | Status                                                                                                       |
-| --------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| Dashboard SPA   | Operator UI, auth pages, organization/team management                     | React, Vite, TypeScript, Tailwind CSS, React Router, TanStack Query, React Hook Form, Zod, Lucide | **BUILT** (shell, auth, tenancy UI)                                                                          |
-| Control plane   | Tenancy, auth, metadata, RLS, RBAC                                        | Supabase local (Postgres, Auth, PostgREST)                                                        | **BUILT** for profiles, organizations, memberships, invitations, platform admins; hosted project **PLANNED** |
-| Cloudflare base | Server-side Cloudflare env validation + API client + Router Worker source | Cloudflare API client scaffold + `workers/router/` + `wrangler.toml`                              | **BUILT (Steps 3.1–3.2a)**; **PLANNED**: DNS records, Worker route/deploy, R2/KV (Steps 3.2b–3.3, 4.3)       |
-| Build plane     | Pull/build customer sites in isolation                                    | Cloudflare Workers/Containers/Queues/R2                                                           | **PLANNED**                                                                                                  |
-| Serving plane   | Serve published sites on subdomains/custom domains                        | Cloudflare Workers/R2/KV                                                                          | **PLANNED**                                                                                                  |
-| CI              | Lint, typecheck, tests, build, e2e, RLS                                   | GitHub Actions + Docker local Supabase                                                            | **BUILT**                                                                                                    |
+| Plane           | Responsibility                                                            | Technology                                                                                        | Status                                                                                                                                              |
+| --------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Dashboard SPA   | Operator UI, auth pages, organization/team management                     | React, Vite, TypeScript, Tailwind CSS, React Router, TanStack Query, React Hook Form, Zod, Lucide | **BUILT** (shell, auth, tenancy UI)                                                                                                                 |
+| Control plane   | Tenancy, auth, metadata, RLS, RBAC                                        | Supabase local (Postgres, Auth, PostgREST)                                                        | **BUILT** for profiles, organizations, memberships, invitations, platform admins, plans/limits, audit, sites/subdomains; hosted project **PLANNED** |
+| Cloudflare base | Server-side Cloudflare env validation + API client + Router Worker source | Cloudflare API client scaffold + `workers/router/` + `wrangler.toml`                              | **BUILT (Steps 3.1–3.2a)**; **PLANNED**: DNS records, Worker route/deploy, R2/KV (Steps 3.2b–3.3, 4.3)                                              |
+| Build plane     | Pull/build customer sites in isolation                                    | Cloudflare Workers/Containers/Queues/R2                                                           | **PLANNED**                                                                                                                                         |
+| Serving plane   | Serve published sites on subdomains/custom domains                        | Cloudflare Workers/R2/KV                                                                          | **PLANNED**                                                                                                                                         |
+| CI              | Lint, typecheck, tests, build, e2e, RLS                                   | GitHub Actions + Docker local Supabase                                                            | **BUILT**                                                                                                                                           |
 
 **Stack versions (exact pins in `package.json` / lockfile):**
 
@@ -92,7 +95,7 @@ docs/                         ARCHITECTURE.md, PROGRESS.md, REPORT.md, supabase 
 public/favicon.svg
 scripts/
   verify-rls.mjs              profiles RLS proof (13 checks)
-  verify-tenancy-rls.mjs      tenancy RLS/RBAC/invitation/plan/audit proof (107 checks)
+  verify-tenancy-rls.mjs      tenancy RLS/RBAC/invitation/plan/site/audit proof (133 checks)
 src/
   app/                        App, RootLayout, router, providers, query-client, config context
   components/                 ErrorBoundary, ui/ (Alert, Badge, Button, TextField, button-styles)
@@ -104,6 +107,7 @@ src/
     landing/                  LandingPage
     organizations/            OrganizationProvider, switcher, ActiveOrganizationSummary,
                               TeamPage, InvitationPage, api.ts, schemas.ts
+    sites/                    SitesPage, SiteDetailPage, api.ts, schemas.ts
     profile/                  typed profile data-access helpers (no UI yet)
   lib/                        cn helper, supabase/client.ts (typed lazy singleton)
   routes/paths.ts             route constants + invitationPath helper
@@ -111,7 +115,7 @@ src/
   types/database.ts           generated from local Supabase schema (committed)
 supabase/
   config.toml                 local stack (ports 54421/54422, Mailpit 54424, auth redirects)
-  migrations/                 four SQL migrations (profiles, tenancy, accept_invitation RPC, plans/limits/audit)
+  migrations/                 five SQL migrations (profiles, tenancy, accept_invitation RPC, plans/limits/audit, sites/subdomains)
   functions/_shared/          server-side Edge Function scaffolding only (no endpoints yet):
     env.ts                    Zod validation of CLOUDFLARE_* from process.env
     cloudflare/client.ts      framework-agnostic Cloudflare API client (verifyToken, zones, DNS records)
@@ -119,8 +123,8 @@ supabase/
 wrangler.toml                 Cloudflare Workers config (name, main, compatibility_date only)
 workers/router/               Router Worker source (host parsing, health, placeholder; no deploy yet)
 tests/
-  unit/                       Vitest + React Testing Library (24 files, 235 tests)
-  e2e/                        Playwright (6 spec files, 26 tests) + support helpers
+  unit/                       Vitest + React Testing Library (26 files, 273 tests)
+  e2e/                        Playwright (7 spec files, 27 tests) + support helpers
 ```
 
 **Scripts (`package.json`):**
@@ -486,7 +490,7 @@ changes; no new dependencies.
   error envelope codes/messages, token redaction and absence from message/stack, timeout
   abort, network failure, unreadable response, import boundary.
 - Docs: `README.md` (server-side vars, `supabase secrets set`, wrangler location, no real
-  resources yet), `docs/ARCHITECTURE.md` "9. Cloudflare Base (Phase 3)" (wildcard DNS plan,
+  resources yet), `docs/ARCHITECTURE.md` "10. Cloudflare Base (Phase 3)" (wildcard DNS plan,
   Worker route plan, no-DNS-call-per-subdomain rule, one-level SSL limitation, server-side
   credential rule), `AGENTS.md` Cloudflare rules, `docs/PROGRESS.md`.
 
@@ -511,6 +515,41 @@ Source, tests and local dry-run only; no Worker is deployed and no DNS/route exi
   404/405/503, HEAD, default export).
 - No database, frontend or dependency beyond Wrangler.
 
+### Step 4.1 — Sites and subdomains schema, RLS and plan limits
+
+- Migration `20261215140000_add_sites_subdomains.sql` adds `public.sites` and
+  `public.subdomains`: organization-owned, soft-delete status, immutable creator/org/site
+  references, generated unique `hostname`, one primary per site, reserved/nested/invalid
+  labels rejected, `unique (organization_id, slug)` for sites.
+- RLS: members SELECT; owners/admins INSERT/UPDATE; no client DELETE; helper policies use
+  `is_org_member` / `is_org_admin`.
+- Plan limits: `BEFORE INSERT` triggers call `check_plan_limit(..., 'websites', ...)` and
+  `check_plan_limit(..., 'subdomains', ...)` under a per-organization advisory lock. The
+  free plan allows one website and one subdomain; disabling a subdomain or soft-deleting a
+  site frees the slot.
+- Audit: `site.created`, `site.updated`, `site.deleted`, `subdomain.created`,
+  `subdomain.updated`, `subdomain.released`, minimal metadata, no emails/tokens.
+- `scripts/verify-tenancy-rls.mjs` extended to **133 checks** (26 new): cross-tenant site
+  and subdomain isolation, creator spoofing, invalid/reserved/nested labels, duplicate
+  hostnames, free-plan limits, quota release, soft delete, audit actions/metadata.
+
+### Step 4.2 — Sites and subdomain API + UI
+
+- `src/features/sites/schemas.ts` — site name, generated slug, subdomain label and reserved
+  labels; 17 tests.
+- `src/features/sites/api.ts` — typed `listSites`, `getSite`, `createSite`, `updateSite`,
+  `listSiteSubdomains`, `createSubdomain`, `releaseSubdomain`; mapped
+  `limit_reached`/`conflict`/`not_allowed`/`invalid`/`network`/`unknown` errors;
+  organization-scoped query keys/options; 21 tests.
+- `/dashboard/sites` — list + create form for owners/admins, member read-only, real
+  loading/error/empty states, no fake counts. `/dashboard/sites/:siteId` — details,
+  subdomain list, reserve/release, live hostname preview from `VITE_SITES_ROOT_DOMAIN`.
+- Navigation enables Sites; Domains/Deploys/Billing remain “Coming soon”; overview adds a
+  “Manage sites” shortcut; dashboard/routing tests updated.
+- e2e `tests/e2e/sites.spec.ts` — create site, reserve subdomain, reload persistence,
+  free-plan limit, back to list. Playwright suite is now **27 tests**.
+- No site content/upload/deploy/serving path exists yet; KV and Router lookup are Step 4.3.
+
 ---
 
 ## 6. Database summary (control plane)
@@ -525,6 +564,8 @@ Source, tests and local dry-run only; no Worker is deployed and no DNS/route exi
 4. `supabase/migrations/20261215130000_add_plans_limits_audit.sql` — `plans` /
    `plan_limits` (seeded), organization plan columns + protection trigger, `audit_logs` +
    audit triggers/helper, `check_plan_limit` / `get_plan_limit`.
+5. `supabase/migrations/20261215140000_add_sites_subdomains.sql` — `sites` + `subdomains`,
+   RLS, plan-limit and integrity triggers, site/subdomain audit actions.
 
 All migrations are idempotent (`if not exists`, `create or replace`, `drop … if exists`)
 and replayed from scratch in CI with `supabase db reset --no-seed`.
@@ -541,6 +582,8 @@ and replayed from scratch in CI with `supabase db reset --no-seed`.
 | `plans`                | SELECT for `anon` + `authenticated` (`using (true)`)                                                                 | SELECT (and anon SELECT)                | Reference data seeded with free/starter/pro/business (placeholders, configurable)                                 |
 | `plan_limits`          | SELECT for `anon` + `authenticated` (`using (true)`)                                                                 | SELECT (and anon SELECT)                | Per-plan limits per key; -1 = unlimited                                                                           |
 | `audit_logs`           | SELECT owner/admin via `is_org_admin(organization_id)`                                                               | SELECT only                             | Immutable; written by security-definer triggers via `record_audit_log`; never stores emails/tokens/secrets        |
+| `sites`                | SELECT member, INSERT/UPDATE admin, no DELETE                                                                        | SELECT, INSERT, UPDATE                  | Org-owned; soft delete via status; plan-limit trigger (`websites`) under advisory lock; creator/org immutable     |
+| `subdomains`           | SELECT member, INSERT/UPDATE admin, no DELETE                                                                        | SELECT, INSERT, UPDATE                  | One-level label + root_domain → unique hostname; plan-limit trigger (`subdomains`); disable/release frees quota   |
 
 `organizations` also carries `plan_id` (default `free`), `plan_started_at` and
 `plan_expires_at`; the `organizations_protect_plan` trigger blocks authenticated users
@@ -552,7 +595,9 @@ from changing them.
 `get_invitation_preview`, `list_organization_members`, `record_audit_log`,
 `audit_organizations_change`, `audit_organization_members_change`,
 `audit_invitations_change`, `protect_organization_plan_columns`, `get_plan_limit`,
-`check_plan_limit` — all trigger/security-definer functions use `search_path = ''`;
+`check_plan_limit`, `enforce_site_integrity`, `enforce_subdomain_integrity`,
+`enforce_site_plan_limit`, `enforce_subdomain_plan_limit`, `audit_sites_change`,
+`audit_subdomains_change` — all trigger/security-definer functions use `search_path = ''`;
 execute is revoked from `public`/`anon` unless explicitly needed (`is_org_*` for
 `authenticated`; preview for `anon, authenticated`; accept/member list/plan-limit
 functions for `authenticated` and `service_role`).
@@ -561,7 +606,7 @@ functions for `authenticated` and `service_role`).
 
 - `scripts/verify-rls.mjs` (13 checks): profile isolation, trigger-created rows, blocked
   cross-user SELECT/UPDATE/DELETE/INSERT, blocked ownership transfer, anonymous denial.
-- `scripts/verify-tenancy-rls.mjs` (107 checks): personal org creation/idempotency, cross-tenant isolation, team org creation/owner trigger, member/admin/owner RBAC, last-owner
+- `scripts/verify-tenancy-rls.mjs` (133 checks): personal org creation/idempotency, cross-tenant isolation, team org creation/owner trigger, member/admin/owner RBAC, last-owner
   protection, invitation rules (token format, pending uniqueness, `invited_by` spoofing,
   email-match visibility, invitee accept restrictions), platform_admins
   unreachable, `accept_invitation` happy path + wrong email / invalid token / expired /
@@ -569,9 +614,12 @@ functions for `authenticated` and `service_role`).
   (details for token, empty for unknown token, `is_member` after accept),
   `list_organization_members` (member allowed, non-member rejected), plans/plan_limits
   read/write rules and seeds, organization plan default/backfill/protection, plan-limit
-  RPC boundary/unlimited/unknown-key/non-member cases, all seven audit actions with actor
+  RPC boundary/unlimited/unknown-key/non-member cases, all seven organization audit actions
+  with actor
   and metadata checks, audit-log read rules, direct audit write denial, metadata
-  email/token scan and a live audit-failure resilience probe.
+  email/token scan and a live audit-failure resilience probe; sites/subdomains:
+  cross-tenant isolation, creator spoofing, reserved/nested labels, duplicate hostnames,
+  free-plan limits (`websites`/`subdomains`), quota release, soft delete, audit actions.
 
 ---
 
@@ -579,18 +627,20 @@ functions for `authenticated` and `service_role`).
 
 **Routes:**
 
-| Path                  | Access                    | Purpose                                                                  |
-| --------------------- | ------------------------- | ------------------------------------------------------------------------ |
-| `/`                   | Public                    | Landing page with Sign in / Get started, roadmap, warnings               |
-| `/login`              | Public                    | Email/password sign-in; honours `state.from`                             |
-| `/signup`             | Public                    | Email/password/confirm sign-up; honours `state.from`                     |
-| `/forgot-password`    | Public                    | Reset request with generic confirmation                                  |
-| `/reset-password`     | Public + recovery session | Choose new password; redirects to `/forgot-password` without session     |
-| `/auth/callback`      | Public                    | PKCE code exchange; safe `next` redirect                                 |
-| `/invitations/:token` | Public                    | Invitation details, sign-in/up prompt, accept or "Open organization"     |
-| `/dashboard`          | Protected                 | Overview: active org name/role, placeholder, shortcuts, coming-soon list |
-| `/dashboard/team`     | Protected                 | Members, roles, invitations (RBAC-aware)                                 |
-| `*`                   | Public                    | 404 page                                                                 |
+| Path                       | Access                    | Purpose                                                                  |
+| -------------------------- | ------------------------- | ------------------------------------------------------------------------ |
+| `/`                        | Public                    | Landing page with Sign in / Get started, roadmap, warnings               |
+| `/login`                   | Public                    | Email/password sign-in; honours `state.from`                             |
+| `/signup`                  | Public                    | Email/password/confirm sign-up; honours `state.from`                     |
+| `/forgot-password`         | Public                    | Reset request with generic confirmation                                  |
+| `/reset-password`          | Public + recovery session | Choose new password; redirects to `/forgot-password` without session     |
+| `/auth/callback`           | Public                    | PKCE code exchange; safe `next` redirect                                 |
+| `/invitations/:token`      | Public                    | Invitation details, sign-in/up prompt, accept or "Open organization"     |
+| `/dashboard`               | Protected                 | Overview: active org name/role, placeholder, shortcuts, coming-soon list |
+| `/dashboard/team`          | Protected                 | Members, roles, invitations (RBAC-aware)                                 |
+| `/dashboard/sites`         | Protected                 | Organization sites list + create form (owners/admins)                    |
+| `/dashboard/sites/:siteId` | Protected                 | Site details, subdomains, reserve/release                                |
+| `*`                        | Public                    | 404 page                                                                 |
 
 **Provider tree:** `ErrorBoundary` → `AppConfigProvider` → `AppProviders`
 (`QueryClientProvider` → `AuthProvider` → `OrganizationProvider`) → `RouterProvider`.
@@ -634,18 +684,19 @@ cache entries; mutations invalidate the affected org queries and refresh organiz
 
 ## 9. Testing and CI details
 
-- **Unit/integration (Vitest + React Testing Library, jsdom):** 24 files / 235 tests — env
+- **Unit/integration (Vitest + React Testing Library, jsdom):** 26 files / 273 tests — env
   schema, routing, error boundary, config error screen, mobile drawer, auth schemas/API/
   provider/guards/pages/redirects, organizations schemas/API/error mapping/provider/
-  switcher/team page/invitation page, dashboard overview/shell, Cloudflare server env
-  validation, Cloudflare API client (mocked fetch), server-side import boundary and the
-  Router Worker host/handler tests (Node environment).
-- **E2E (Playwright, Chromium, real local Supabase):** 26 tests across `landing`,
+  switcher/team page/invitation page, dashboard overview/shell, sites schemas/API/slug
+  generation, Cloudflare server env validation, Cloudflare API client (mocked fetch),
+  server-side import boundary and Router Worker host/handler tests (Node environment).
+- **E2E (Playwright, Chromium, real local Supabase):** 27 tests across `landing`,
   `dashboard` (desktop + 360px mobile keyboard drawer and overflow), `not-found`,
   `auth` (sign-up/sign-in/wrong password/sign-out/forgot/reset guard/callback/360px),
   `team` (create org/invite/accept with two users + membership assertion, owner/admin/
   member RBAC, promote member), `dashboard-context` (personal org/role, switcher create +
-  switch + reload persistence, already-member "Open organization").
+  switch + reload persistence, already-member "Open organization") and `sites` (create
+  site, reserve subdomain, reload, free-plan limit, list).
 - **Local prerequisites:** Docker + `pnpm supabase:start` before `pnpm test:e2e`,
   `pnpm verify:rls`, `pnpm verify:tenancy`; Playwright browsers installed once via
   `pnpm exec playwright install chromium`.
@@ -678,24 +729,26 @@ cache entries; mutations invalidate the affected org queries and refresh organiz
 | _Step 2.4 commit_  | 2026-12-15 | feat(plans): add plans, plan limits and audit log triggers with rls                       |
 | _Step 3.1 commit_  | 2026-12-15 | feat(cloudflare): add server-side cloudflare client, env validation and wrangler scaffold |
 | _Step 3.2a commit_ | 2026-12-15 | feat(worker): add router worker scaffold with host validation and dry-run                 |
+| _Step 4.2 commit_  | 2026-12-15 | feat(sites): add sites and subdomains with rls, plan limits and dashboard screens         |
 
 ---
 
 ## 11. Known issues, open questions and deferred work
 
-- **Plan limits are not enforced on any insert path yet** — no subdomain/website/
-  deployment tables exist; future tables must call `public.check_plan_limit(...)` before
-  inserting. There is no plan/billing UI, no `change_plan` RPC and no audit-log viewer;
-  payments/billing are Phase 11 (no Stripe/bKash/Nagad code). Plan changes are possible
-  only through trusted SQL / `service_role`. Plan prices/limits are placeholder values
-  stored in the `plans`/`plan_limits` tables.
+- **Site content/serving is not built yet:** sites and subdomains are metadata only; there
+  is no upload, R2 object, build, deployment, KV lookup or per-subdomain serving. The
+  Router Worker returns a clearly marked placeholder for valid hosts. KV/serving is Step
+  4.3, content ingestion Phase 5, builds Phase 6 and deployments Phase 7. There is no
+  plan/billing UI, no `change_plan` RPC and no audit-log viewer; payments/billing are Phase
+  11 (no Stripe/bKash/Nagad code). Plan changes are possible only through trusted SQL /
+  `service_role`. Plan prices/limits are placeholder values in `plans`/`plan_limits`.
 - **Cloudflare scaffolding only (Steps 3.1–3.2a):** no DNS records (`*` AAAA `100::`
   proxied, `app`/`api`/`www`), Worker route `*.livocal.app/*`, deployed Router Worker,
   R2/KV bindings or certificates exist yet — Steps 3.2b–3.3 and 4.3; Wrangler is installed
   and `pnpm worker:dry-run` works; no `cf:verify` script or Edge Function endpoint.
   Cloudflare credentials are documented placeholders only — no real values configured.
 - **Hosted Supabase project** has not been created or linked; no `db push`. Production
-  requires applying the four migrations, configuring hosted Auth Site URL / redirect URLs
+  requires applying the five migrations, configuring hosted Auth Site URL / redirect URLs
   (dashboard origin `/**`, at least `/auth/callback`), and email templates under an
   explicit approval gate.
 - **Invitation acceptance** marks `accepted_at` and creates the membership via RPC; an

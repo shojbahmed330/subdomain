@@ -612,7 +612,7 @@ Shipped:
       `supabase/functions/**/*.ts` (server-side `process.env` allowed there, still blocked
       in `src/`)
 - [x] Docs: README (server-side vars, `supabase secrets set`, wrangler location, manual
-      verification, no real resources yet), ARCHITECTURE "9. Cloudflare Base (Phase 3)"
+      verification, no real resources yet), ARCHITECTURE "10. Cloudflare Base (Phase 3)"
       (wildcard DNS plan, Worker route plan, no-DNS-call-per-subdomain rule, one-level SSL
       limitation, server-side credential rule), AGENTS rules, `.env.example`
 
@@ -692,6 +692,88 @@ Design notes:
 Known gaps / next: Step 3.2b applies staging wildcard DNS + route + deploy behind explicit
 approval; Step 3.3 adds the release pipeline.
 
+## Step 4.1 — Sites and subdomains schema, RLS and plan limits (complete)
+
+**Status: complete locally and in CI. No site content, upload or serving path exists yet.**
+No real Cloudflare resource was created.
+
+Shipped:
+
+- [x] Migration `supabase/migrations/20261215140000_add_sites_subdomains.sql`:
+      `public.sites` (organization, name, slug, status, created_by, timestamps; unique
+      organization+slug) and `public.subdomains` (site/organization, label, root_domain,
+      generated unique hostname, primary flag, status, created_by, timestamps)
+- [x] RLS: members SELECT; owners/admins INSERT/UPDATE; no client DELETE; helper policies use
+      `is_org_member` / `is_org_admin`
+- [x] `enforce_site_integrity` / `enforce_subdomain_integrity`: immutable
+      organization/creator/site references, site-organization match, no deleted-site or
+      disabled-subdomain inserts
+- [x] Plan-limit triggers `enforce_site_plan_limit` (websites key) and
+      `enforce_subdomain_plan_limit` (subdomains key) take a per-organization advisory lock,
+      count active rows and call `check_plan_limit`; disabled subdomains and deleted sites
+      free their slots
+- [x] Audit triggers record `site.created`, `site.updated`, `site.deleted`,
+      `subdomain.created`, `subdomain.updated`, `subdomain.released` with minimal metadata
+- [x] `src/types/database.ts` regenerated; `scripts/verify-tenancy-rls.mjs` extended to
+      **133 checks** (cross-tenant sites/subdomains, creator spoofing, reserved/nested
+      labels, duplicate hostnames, free-plan limits, quota release, soft delete, audit)
+
+Design notes:
+
+- **Plan key is `websites`, not `sites`:** the seeded `plan_limits` already uses
+  `websites` (free 1 / starter 3 / pro 10 / business -1); the site trigger calls that key.
+- **Subdomains are one-level only:** `label` + `root_domain` generate `hostname`; the DB
+  rejects nested labels, `--`, punycode and the reserved infrastructure labels
+  (`api`, `app`, `www`, `admin`, …). The API/UI also validate before insert.
+- **No per-subdomain DNS call:** reserving a subdomain writes database metadata only. KV
+  and Worker serving are Step 4.3/5.3.
+- **Soft delete:** clients update `status`; no DELETE grant/policy. The site trigger count
+  excludes `deleted`, so a soft-deleted site frees the slot.
+- **Concurrency:** the advisory lock serializes inserts per organization before counting,
+  preventing concurrent over-limit inserts.
+
+Known gaps: no site content/upload/R2/build/deploy/custom-domain/serving path; KV and the
+Router Worker lookup are next (4.3), followed by content ingestion (Phase 5).
+
+## Step 4.2 — Sites and subdomains API + UI (complete)
+
+Shipped:
+
+- [x] `src/features/sites/schemas.ts` — site name/slug and subdomain label validation,
+      reserved labels, slug generator
+- [x] `src/features/sites/api.ts` — typed `listSites`, `getSite`, `createSite`, `updateSite`,
+      `listSiteSubdomains`, `createSubdomain`, `releaseSubdomain`; mapped error codes
+      (`limit_reached`, `conflict`, `not_allowed`, `invalid`, `network`, `unknown`);
+      organization-scoped query keys/options
+- [x] `SitesPage` at `/dashboard/sites` — organization-scoped list, create form for
+      owners/admins, member read-only note, loading/error/empty states, no fake counts
+- [x] `SiteDetailPage` at `/dashboard/sites/:siteId` — site details, subdomain list,
+      reserve form with live hostname preview using `VITE_SITES_ROOT_DOMAIN`, release
+      action, member read-only state
+- [x] Navigation enables Sites; Domains/Deploys/Billing remain inert “Coming soon”;
+      overview adds a “Manage sites” shortcut and removes Sites from the future list
+- [x] Unit tests `tests/unit/sites/` (38 tests: schemas/slug generation + API/error
+      mapping); e2e `tests/e2e/sites.spec.ts` (create → reserve → reload → plan limit →
+      list); dashboard/routing tests updated for the new nav
+- [x] Docs updated
+
+Verification evidence (final runs recorded in the Step 4.2 completion report):
+
+- `pnpm check` — typecheck, lint, Prettier, Vitest (26 files / 273 tests), build
+- `pnpm test:e2e` — 27 Playwright tests pass (26 existing + 1 sites test)
+- `pnpm verify:rls` — 13/13; `pnpm verify:tenancy` — 133/133
+
+Design notes / deviations:
+
+- **Two-step create flow:** a site is created first, then a subdomain is reserved on the
+  site detail page. This avoids a partial site+subdomain transaction and keeps the UI and
+  API straightforward; a future RPC can make it atomic if needed.
+- **`created_by` defaults to `auth.uid()`** and is immutable; RLS rejects spoofed values.
+- **Plan-limit errors are mapped to static copy**, never raw Postgres text.
+
+Known gaps: no rename/archive UI yet (API supports `updateSite`); no site content or
+deployments; KV/serving and uploads are later steps.
+
 ## Next steps (planned)
 
 - **Step 3.2b — Cloudflare staging DNS and Worker route (approval gate)**: create wildcard
@@ -699,9 +781,12 @@ approval; Step 3.3 adds the release pipeline.
   Router Worker, deploy and verify externally.
 - **Step 3.3 — Worker release pipeline**: PR dry-run, protected deploy, health check,
   version capture and rollback.
-- **Phase 4 — Sites, subdomains and serving metadata**: schema/RLS/limits, Sites UI, KV
-  provisioning and Router lookup, then R2/content ingestion, build plane, deployments,
-  custom domains, dashboard completion, hardening, billing (Phase 11) and launch.
+- **Step 4.3 — KV provisioning and Router lookup**: create/choose staging KV, define the
+  idempotent hostname→site record, sync from server-side code, update the Router Worker,
+  and verify create/publish/disable/delete end-to-end. No per-subdomain DNS call.
+- **Phase 5+**: content ingestion/R2, build plane, deployments, custom domains, dashboard
+  completion, hardening, billing (Phase 11) and launch.
+- **Step 3.2b/3.3** remain gated on Cloudflare account/zone approval.
 
 Planned planes (control, build, serving) and their open questions are tracked in
 [docs/ARCHITECTURE.md](ARCHITECTURE.md).

@@ -1557,6 +1557,357 @@ check(
     'unexpected success',
 );
 
+// ---------------------------------------------------------------------------
+// 9. Sites and subdomains (Phase 4.1): RLS, plan limits, integrity and audit
+// ---------------------------------------------------------------------------
+const addBMember = await userA.client
+  .from('organization_members')
+  .insert({ organization_id: orgAcme.id, user_id: userB.user.id, role: 'member' })
+  .select('role')
+  .single();
+check(
+  'owner can re-add user B as a plain member for site checks',
+  addBMember.error === null && addBMember.data?.role === 'member',
+  addBMember.error?.message ?? `role=${String(addBMember.data?.role)}`,
+);
+
+// Negative checks run before the first site so the plan-limit trigger cannot
+// mask the RLS/creator checks with "Plan limit reached".
+const spoofSiteCreator = await userA.client.from('sites').insert({
+  organization_id: orgAcme.id,
+  name: 'Spoofed Site',
+  slug: `spoof-${runId}`,
+  created_by: userB.user.id,
+});
+check(
+  'a site creator cannot be spoofed (created_by must equal the acting user)',
+  spoofSiteCreator.error !== null,
+  spoofSiteCreator.error?.message ?? 'insert unexpectedly succeeded',
+);
+
+const memberInsertSite = await userB.client.from('sites').insert({
+  organization_id: orgAcme.id,
+  name: 'Member Site',
+  slug: `member-${runId}`,
+});
+check(
+  'a plain member cannot INSERT a site',
+  memberInsertSite.error !== null,
+  memberInsertSite.error?.message ?? 'insert unexpectedly succeeded',
+);
+
+const siteSlug = `acme-${runId}`;
+const createSite = await userA.client
+  .from('sites')
+  .insert({ organization_id: orgAcme.id, name: 'Acme Site', slug: siteSlug })
+  .select('*')
+  .single();
+check(
+  'owner can create a site in their organization',
+  createSite.error === null &&
+    createSite.data?.organization_id === orgAcme.id &&
+    createSite.data?.status === 'draft' &&
+    createSite.data?.created_by === userA.user.id,
+  createSite.error?.message ?? `status=${String(createSite.data?.status)}`,
+);
+
+const memberReadSites = await userB.client
+  .from('sites')
+  .select('*')
+  .eq('organization_id', orgAcme.id);
+check(
+  'a plain member can SELECT sites in their organization',
+  memberReadSites.error === null && (memberReadSites.data ?? []).length === 1,
+  memberReadSites.error?.message ?? `rows=${(memberReadSites.data ?? []).length}`,
+);
+
+const personalSite = await userA.client
+  .from('sites')
+  .insert({ organization_id: personalA.id, name: 'Personal Site', slug: `personal-${runId}` })
+  .select('*')
+  .single();
+const crossTenantSites = await userB.client
+  .from('sites')
+  .select('*')
+  .eq('organization_id', personalA.id);
+check(
+  "a non-member cannot SELECT another organization's sites",
+  personalSite.error === null &&
+    crossTenantSites.error === null &&
+    (crossTenantSites.data ?? []).length === 0,
+  crossTenantSites.error?.message ?? `rows=${(crossTenantSites.data ?? []).length}`,
+);
+
+const secondSite = await userA.client.from('sites').insert({
+  organization_id: orgAcme.id,
+  name: 'Second Site',
+  slug: `second-${runId}`,
+});
+check(
+  'the free plan sites limit is enforced by the database (second site rejected)',
+  secondSite.error !== null && /Plan limit reached for websites/.test(secondSite.error.message),
+  secondSite.error?.message ?? 'insert unexpectedly succeeded',
+);
+
+const adminRenameSite = await userC.client
+  .from('sites')
+  .update({ name: 'Acme Site Renamed' })
+  .eq('id', createSite.data?.id ?? '')
+  .select('name')
+  .single();
+check(
+  'an admin can UPDATE a site in their organization',
+  adminRenameSite.error === null && adminRenameSite.data?.name === 'Acme Site Renamed',
+  adminRenameSite.error?.message ?? `name=${String(adminRenameSite.data?.name)}`,
+);
+
+const moveSite = await userA.client
+  .from('sites')
+  .update({ organization_id: personalA.id })
+  .eq('id', createSite.data?.id ?? '')
+  .select('organization_id');
+check(
+  'a site cannot be moved to another organization (trigger)',
+  moveSite.error !== null || (moveSite.data ?? []).length === 0,
+  moveSite.error?.message ?? `rows=${(moveSite.data ?? []).length}`,
+);
+
+const changeSiteCreator = await userA.client
+  .from('sites')
+  .update({ created_by: userC.user.id })
+  .eq('id', createSite.data?.id ?? '')
+  .select('created_by');
+check(
+  'a site creator cannot be changed (trigger)',
+  changeSiteCreator.error !== null || (changeSiteCreator.data ?? []).length === 0,
+  changeSiteCreator.error?.message ?? `rows=${(changeSiteCreator.data ?? []).length}`,
+);
+
+const deleteSiteDirectly = await userA.client
+  .from('sites')
+  .delete()
+  .eq('id', createSite.data?.id ?? '')
+  .select('id');
+check(
+  'authenticated users cannot DELETE a site directly (soft delete only)',
+  deleteSiteDirectly.error !== null && (deleteSiteDirectly.data ?? []).length === 0,
+  deleteSiteDirectly.error?.message ?? `rows=${(deleteSiteDirectly.data ?? []).length}`,
+);
+
+const subdomainLabel = `acme-${runId}`;
+
+// Negative subdomain checks run before the first subdomain so the plan-limit
+// trigger cannot mask the constraint/RLS checks.
+const nestedSubdomain = await userA.client.from('subdomains').insert({
+  site_id: createSite.data?.id,
+  organization_id: orgAcme.id,
+  label: 'bad.label',
+  root_domain: 'sites.example.com',
+});
+check(
+  'nested/invalid subdomain labels are rejected by the database',
+  nestedSubdomain.error !== null && /subdomains_label_check/.test(nestedSubdomain.error.message),
+  nestedSubdomain.error?.message ?? 'insert unexpectedly succeeded',
+);
+
+const memberInsertSubdomain = await userB.client.from('subdomains').insert({
+  site_id: createSite.data?.id,
+  organization_id: orgAcme.id,
+  label: `member-${runId}`,
+  root_domain: 'sites.example.com',
+});
+check(
+  'a plain member cannot INSERT a subdomain',
+  memberInsertSubdomain.error !== null,
+  memberInsertSubdomain.error?.message ?? 'insert unexpectedly succeeded',
+);
+
+const reservedSubdomain = await userA.client.from('subdomains').insert({
+  site_id: createSite.data?.id,
+  organization_id: orgAcme.id,
+  label: 'api',
+  root_domain: 'sites.example.com',
+});
+check(
+  'reserved infrastructure labels are rejected by the database',
+  reservedSubdomain.error !== null &&
+    /subdomains_label_check/.test(reservedSubdomain.error.message),
+  reservedSubdomain.error?.message ?? 'insert unexpectedly succeeded',
+);
+
+const createSubdomain = await userA.client
+  .from('subdomains')
+  .insert({
+    site_id: createSite.data?.id,
+    organization_id: orgAcme.id,
+    label: subdomainLabel,
+    root_domain: 'sites.example.com',
+    is_primary: true,
+  })
+  .select('*')
+  .single();
+check(
+  'owner can reserve a one-level subdomain for a site',
+  createSubdomain.error === null &&
+    createSubdomain.data?.hostname === `${subdomainLabel}.sites.example.com` &&
+    createSubdomain.data?.status === 'reserved' &&
+    createSubdomain.data?.is_primary === true,
+  createSubdomain.error?.message ?? `hostname=${String(createSubdomain.data?.hostname)}`,
+);
+
+const duplicateSubdomain = await userA.client.from('subdomains').insert({
+  site_id: personalSite.data?.id,
+  organization_id: personalA.id,
+  label: subdomainLabel,
+  root_domain: 'sites.example.com',
+});
+check(
+  'a hostname cannot be reserved twice (global unique hostname)',
+  duplicateSubdomain.error !== null,
+  duplicateSubdomain.error?.message ?? 'insert unexpectedly succeeded',
+);
+
+const memberReadSubdomains = await userB.client
+  .from('subdomains')
+  .select('*')
+  .eq('organization_id', orgAcme.id);
+check(
+  'a plain member can SELECT subdomains in their organization',
+  memberReadSubdomains.error === null && (memberReadSubdomains.data ?? []).length === 1,
+  memberReadSubdomains.error?.message ?? `rows=${(memberReadSubdomains.data ?? []).length}`,
+);
+
+const personalSubdomain = await userA.client
+  .from('subdomains')
+  .insert({
+    site_id: personalSite.data?.id,
+    organization_id: personalA.id,
+    label: `personal-${runId}`,
+    root_domain: 'sites.example.com',
+  })
+  .select('*')
+  .single();
+const crossTenantSubdomains = await userB.client
+  .from('subdomains')
+  .select('*')
+  .eq('organization_id', personalA.id);
+check(
+  "a non-member cannot SELECT another organization's subdomains",
+  personalSubdomain.error === null &&
+    crossTenantSubdomains.error === null &&
+    (crossTenantSubdomains.data ?? []).length === 0,
+  crossTenantSubdomains.error?.message ?? `rows=${(crossTenantSubdomains.data ?? []).length}`,
+);
+
+const secondSubdomain = await userA.client.from('subdomains').insert({
+  site_id: createSite.data?.id,
+  organization_id: orgAcme.id,
+  label: `second-${runId}`,
+  root_domain: 'sites.example.com',
+});
+check(
+  'the free plan subdomains limit is enforced by the database (second subdomain rejected)',
+  secondSubdomain.error !== null &&
+    /Plan limit reached for subdomains/.test(secondSubdomain.error.message),
+  secondSubdomain.error?.message ?? 'insert unexpectedly succeeded',
+);
+
+const activateSubdomain = await userC.client
+  .from('subdomains')
+  .update({ status: 'active' })
+  .eq('id', createSubdomain.data?.id ?? '')
+  .select('status')
+  .single();
+check(
+  'an admin can activate a subdomain',
+  activateSubdomain.error === null && activateSubdomain.data?.status === 'active',
+  activateSubdomain.error?.message ?? `status=${String(activateSubdomain.data?.status)}`,
+);
+
+const releaseSubdomain = await userA.client
+  .from('subdomains')
+  .update({ status: 'disabled' })
+  .eq('id', createSubdomain.data?.id ?? '')
+  .select('status')
+  .single();
+check(
+  'an owner can release (disable) a subdomain',
+  releaseSubdomain.error === null && releaseSubdomain.data?.status === 'disabled',
+  releaseSubdomain.error?.message ?? `status=${String(releaseSubdomain.data?.status)}`,
+);
+
+const replacementSubdomain = await userA.client
+  .from('subdomains')
+  .insert({
+    site_id: createSite.data?.id,
+    organization_id: orgAcme.id,
+    label: `replacement-${runId}`,
+    root_domain: 'sites.example.com',
+  })
+  .select('*')
+  .single();
+check(
+  'a released subdomain frees the plan slot for a replacement',
+  replacementSubdomain.error === null && replacementSubdomain.data?.status === 'reserved',
+  replacementSubdomain.error?.message ?? `status=${String(replacementSubdomain.data?.status)}`,
+);
+
+const publishSite = await userA.client
+  .from('sites')
+  .update({ status: 'published' })
+  .eq('id', createSite.data?.id ?? '')
+  .select('status')
+  .single();
+check(
+  'an owner can publish a site',
+  publishSite.error === null && publishSite.data?.status === 'published',
+  publishSite.error?.message ?? `status=${String(publishSite.data?.status)}`,
+);
+
+const deleteSiteSoft = await userA.client
+  .from('sites')
+  .update({ status: 'deleted' })
+  .eq('id', createSite.data?.id ?? '')
+  .select('status')
+  .single();
+check(
+  'an owner can soft-delete a site',
+  deleteSiteSoft.error === null && deleteSiteSoft.data?.status === 'deleted',
+  deleteSiteSoft.error?.message ?? `status=${String(deleteSiteSoft.data?.status)}`,
+);
+
+const siteAudit = await userA.client
+  .from('audit_logs')
+  .select('action, target_type, metadata')
+  .eq('organization_id', orgAcme.id)
+  .in('action', [
+    'site.created',
+    'site.updated',
+    'site.deleted',
+    'subdomain.created',
+    'subdomain.released',
+  ]);
+const siteAuditActions = new Set((siteAudit.data ?? []).map((row) => row.action));
+check(
+  'site and subdomain changes write the expected audit actions',
+  siteAudit.error === null &&
+    siteAuditActions.has('site.created') &&
+    siteAuditActions.has('site.updated') &&
+    siteAuditActions.has('site.deleted') &&
+    siteAuditActions.has('subdomain.created') &&
+    siteAuditActions.has('subdomain.released'),
+  siteAudit.error?.message ?? `actions=${[...siteAuditActions].sort().join(',')}`,
+);
+
+const siteAuditMetadataSafe = sql(
+  `select count(*) from public.audit_logs where organization_id = ${sqlLiteral(orgAcme.id)} and (metadata::text like '%@%' or metadata::text ~ '[0-9a-f]{64}');`,
+);
+check(
+  'site/subdomain audit metadata contains no email or token',
+  siteAuditMetadataSafe === '0',
+  `rows=${siteAuditMetadataSafe}`,
+);
+
 const unsafeAuditMetadata = sql(
   "select count(*) from public.audit_logs where metadata::text like '%@%' or metadata::text ~ '[0-9a-f]{64}';",
 );

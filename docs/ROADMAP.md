@@ -64,15 +64,16 @@ The repository already has a working rhythm. Every step keeps it:
 
 ### 2.1 Completed phases
 
-| Phase                  | Scope                                                                                                                          | Status   | Evidence                                                                     |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------ | -------- | ---------------------------------------------------------------------------- |
-| Phase 1, Steps 1.1–1.4 | Vite/React/TypeScript foundation, design tokens, Supabase `profiles` + RLS, email auth, protected dashboard, GitHub Actions CI | **DONE** | 13 RLS checks, auth e2e, green CI; commits `c5566ca` … `2bddc9e`             |
-| Phase 2, Step 2.1      | Organizations, memberships, invitations, `platform_admins`, DB-enforced RBAC, personal organization on signup                  | **DONE** | Migration `20261215090000_create_tenancy.sql`, 51 initial tenancy checks     |
-| Phase 2, Step 2.2      | Organization switcher, team page, invitation acceptance RPC + public invitation page                                           | **DONE** | Migration `20261215120000_add_accept_invitation_rpc.sql`, 66 tenancy checks  |
-| Phase 2, Step 2.3      | Dashboard shell context, organization-scoped overview, permission-aware navigation                                             | **DONE** | 20 unit files / 193 tests, 26 e2e tests at that step                         |
-| Phase 2, Step 2.4      | Plans, plan limits, organization plan columns, audit log + seven audit triggers, `check_plan_limit` / `get_plan_limit`         | **DONE** | Migration `20261215130000_add_plans_limits_audit.sql`, 107 tenancy checks    |
-| Phase 3, Step 3.1      | Server-side Cloudflare env validation, framework-agnostic API client, `wrangler.toml` scaffold, import boundary, mocked tests  | **DONE** | Commit `fe10941`; 3 files / 27 new unit tests                                |
-| Phase 3, Step 3.2a     | Router Worker source, host validation, health/placeholder, Wrangler devDependency + dry-run, 15 Node unit tests                | **DONE** | `workers/router/`, `tests/unit/worker/router.test.ts`, `pnpm worker:dry-run` |
+| Phase                  | Scope                                                                                                                          | Status   | Evidence                                                                                       |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------ | -------- | ---------------------------------------------------------------------------------------------- |
+| Phase 1, Steps 1.1–1.4 | Vite/React/TypeScript foundation, design tokens, Supabase `profiles` + RLS, email auth, protected dashboard, GitHub Actions CI | **DONE** | 13 RLS checks, auth e2e, green CI; commits `c5566ca` … `2bddc9e`                               |
+| Phase 2, Step 2.1      | Organizations, memberships, invitations, `platform_admins`, DB-enforced RBAC, personal organization on signup                  | **DONE** | Migration `20261215090000_create_tenancy.sql`, 51 initial tenancy checks                       |
+| Phase 2, Step 2.2      | Organization switcher, team page, invitation acceptance RPC + public invitation page                                           | **DONE** | Migration `20261215120000_add_accept_invitation_rpc.sql`, 66 tenancy checks                    |
+| Phase 2, Step 2.3      | Dashboard shell context, organization-scoped overview, permission-aware navigation                                             | **DONE** | 20 unit files / 193 tests, 26 e2e tests at that step                                           |
+| Phase 2, Step 2.4      | Plans, plan limits, organization plan columns, audit log + seven audit triggers, `check_plan_limit` / `get_plan_limit`         | **DONE** | Migration `20261215130000_add_plans_limits_audit.sql`, 107 tenancy checks                      |
+| Phase 3, Step 3.1      | Server-side Cloudflare env validation, framework-agnostic API client, `wrangler.toml` scaffold, import boundary, mocked tests  | **DONE** | Commit `fe10941`; 3 files / 27 new unit tests                                                  |
+| Phase 3, Step 3.2a     | Router Worker source, host validation, health/placeholder, Wrangler devDependency + dry-run, 15 Node unit tests                | **DONE** | `workers/router/`, `tests/unit/worker/router.test.ts`, `pnpm worker:dry-run`                   |
+| Phase 4, Steps 4.1–4.2 | Sites/subdomains schema, RLS, plan-limit triggers, audit, sites API + list/detail UI, 38 unit + 1 e2e test                     | **DONE** | Migration `20261215140000_add_sites_subdomains.sql`; 133 tenancy checks; `src/features/sites/` |
 
 ### 2.2 What exists in the repository today
 
@@ -169,7 +170,7 @@ Invariants for every remaining phase:
 | Phase                                  | Outcome                                                    | Status                              | Depends on | Approval gate                                   |
 | -------------------------------------- | ---------------------------------------------------------- | ----------------------------------- | ---------- | ----------------------------------------------- |
 | 3. Cloudflare base                     | Wildcard DNS, Router Worker, deploy pipeline               | **3.1–3.2a DONE; 3.2b–3.3 PLANNED** | 3.1        | **GATE** for real DNS/Worker resources          |
-| 4. Sites, subdomains, serving metadata | Tenant sites + reserved subdomains, KV routing             | **PLANNED**                         | 3.2, 2.4   | DB only; staging resources gated                |
+| 4. Sites, subdomains, serving metadata | Tenant sites + reserved subdomains, KV routing             | **4.1–4.2 DONE; 4.3–4.4 PLANNED**   | 3.2, 2.4   | DB only; staging resources gated                |
 | 5. Content ingestion and R2 storage    | Upload, validate and store static artefacts                | **PLANNED**                         | 4.x        | **GATE** for R2 bucket                          |
 | 6. Build plane                         | GitHub connect, isolated builds, artefacts                 | **PLANNED**                         | 5.x        | **DECISION + GATE** for queue/containers        |
 | 7. Deployments and rollback            | Versioned deploys, status, rollback, history               | **PLANNED**                         | 6.x        | No new external resource                        |
@@ -332,9 +333,19 @@ the metadata reaches KV; plan limits are enforced in the database.
 - [ ] Audit rows exist with no email/token/secret; clients cannot write audit rows.
 - [ ] `pnpm verify:rls` and `pnpm verify:tenancy` pass with expanded checks.
 
-### Step 4.2 — Site and subdomain API + UI
+### Step 4.1 — Sites and subdomains schema, RLS and limits (DONE)
 
-**Goal:** a customer can create a site, choose a subdomain and see its status.
+Shipped: `public.sites` / `public.subdomains` migration with RLS, immutable
+organization/creator references, one-level/reserved-label/unique-hostname checks, plan-limit
+triggers under a per-organization advisory lock, audit actions and 133 tenancy checks.
+
+### Step 4.2 — Site and subdomain API + UI (DONE)
+
+Shipped: `src/features/sites/` schemas/API, `/dashboard/sites` list/create, site detail with
+subdomain reserve/release, plan-limit error mapping, 38 unit tests and a Playwright flow.
+Members are read-only; no fake counts or site content.
+
+### Step 4.3 — KV provisioning and Router Worker lookup (NEXT)
 
 **Work**
 
@@ -750,12 +761,12 @@ These are the next concrete units after this roadmap is approved:
    verify externally, document rollback.
 3. **Step 3.3 — Worker release pipeline.**
    PR dry-run, protected deploy, health check, version capture, rollback.
-4. **Step 4.1 — Sites/subdomains schema, RLS and plan limits.**
-   New migration, types, expanded verification checks, audit actions.
-5. **Step 4.2 — Site/subdomain API and Sites page.**
-   Create/list/detail, reserved-name and plan-limit UX, e2e.
+4. **Step 4.1 — Sites/subdomains schema, RLS and plan limits — DONE.**
+   Migration, generated types, 133 tenancy checks, site/subdomain audit actions.
+5. **Step 4.2 — Site/subdomain API and Sites page — DONE.**
+   Create/list/detail, reserve/release, reserved-name and plan-limit UX, e2e.
 6. **Step 4.3 — KV provisioning and Router lookup.**
-   Server-side sync, idempotent KV contract, staging end-to-end test.
+   Server-side sync, idempotent KV contract, staging end-to-end test (gated on KV).
 
 After these six, stop and review before uploads/builds (Phase 5–6).
 

@@ -25,12 +25,15 @@ test.describe('dashboard at desktop width', () => {
     await expect(page.getByRole('button', { name: 'Open navigation' })).toBeHidden();
   });
 
-  test('disables unbuilt sections instead of linking them', async ({ page }) => {
+  test('links built sections and disables unbuilt ones', async ({ page }) => {
     const sidebar = page.getByRole('complementary', { name: 'Dashboard sidebar' });
 
-    await expect(sidebar.locator('[aria-disabled="true"]')).toHaveCount(4);
-    await expect(sidebar.getByRole('link', { name: 'Sites' })).toHaveCount(0);
-    await expect(sidebar.getByText('Coming soon')).toHaveCount(4);
+    await expect(sidebar.locator('[aria-disabled="true"]')).toHaveCount(3);
+    await expect(sidebar.getByRole('link', { name: 'Sites' })).toHaveAttribute(
+      'href',
+      '/dashboard/sites',
+    );
+    await expect(sidebar.getByText('Coming soon')).toHaveCount(3);
   });
 });
 
@@ -60,13 +63,15 @@ test.describe('dashboard at a 360px viewport', () => {
     await expect(dialog.getByRole('button', { name: 'Close navigation' })).toBeFocused();
 
     // Tab cycles inside the panel:
-    // close -> Switch organization -> Overview -> Team -> Sign out -> close.
+    // close -> Switch organization -> Overview -> Team -> Sites -> Sign out -> close.
     await page.keyboard.press('Tab');
     await expect(dialog.getByRole('button', { name: 'Switch organization' })).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(dialog.getByRole('link', { name: 'Overview' })).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(dialog.getByRole('link', { name: 'Team' })).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(dialog.getByRole('link', { name: 'Sites' })).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(dialog.getByRole('button', { name: 'Sign out' })).toBeFocused();
     await page.keyboard.press('Tab');

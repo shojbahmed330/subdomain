@@ -8,9 +8,10 @@ Multi-tenant SaaS for publishing customer websites on their own subdomains
 > root domain and the dashboard origin both come from validated environment
 > configuration, so renaming the product or moving domains is a config change only.
 
-## Status: Phase 3, Step 3.2a
+## Status: Phase 4, Steps 4.1-4.2
 
-Phase 1 (Steps 1.1-1.4) and Phase 2 (Steps 2.1-2.4) are complete. Phase 3 is in progress:
+Phase 1 (Steps 1.1-1.4) and Phase 2 (Steps 2.1-2.4) are complete. Phase 3 is at Step 3.2a
+(Worker source only; real DNS/route still gated). Phase 4 has started:
 
 - **Control plane (1.2, 2.1):** `supabase/` local config, `profiles`, `organizations`,
   `organization_members`, `invitations`, `platform_admins`, signup triggers, strict RLS
@@ -32,9 +33,7 @@ Phase 1 (Steps 1.1-1.4) and Phase 2 (Steps 2.1-2.4) are complete. Phase 3 is in 
   (default `free`) protected from authenticated changes, immutable `audit_logs` written by
   triggers for organization/member/invitation/plan actions and readable only by
   organization owners/admins, and server-side `check_plan_limit` / `get_plan_limit`
-  functions ready for future site/subdomain tables. **Built and verified; no UI and no
-  limit enforcement wiring yet** (limits are not yet called before inserts because the
-  subdomain/website tables do not exist).
+  functions used by the new site/subdomain triggers. **Built and verified.**
 - **Cloudflare base (3.1):** server-side environment validation
   (`supabase/functions/_shared/env.ts`), a framework-agnostic Cloudflare API client
   (`supabase/functions/_shared/cloudflare/client.ts`) with mocked tests, a root
@@ -45,14 +44,21 @@ Phase 1 (Steps 1.1-1.4) and Phase 2 (Steps 2.1-2.4) are complete. Phase 3 is in 
   clearly marked placeholder response. Wrangler is now a devDependency and
   `pnpm worker:dry-run` builds the Worker locally. **No Worker is deployed, no route or DNS
   record exists yet** — those are Step 3.2b behind explicit approval.
-- **Not built yet:** sites, domains, deploys, billing/payments (Phase 11), deployed Workers,
-  DNS records, Cloudflare R2/KV and hosted Supabase deployment. **No demo data, charts,
-  counters or success messages** — nothing is faked.
+- **Sites and subdomains (4.1-4.2):** new `sites` and `subdomains` tables with RLS,
+  DB-enforced plan limits (free: 1 website / 1 subdomain) under a per-organization advisory
+  lock, immutable creator/organization fields, reserved-label and one-level hostname checks,
+  and audit actions for create/update/soft-delete/subdomain release. The dashboard adds
+  `/dashboard/sites` and `/dashboard/sites/:siteId`: owners/admins create sites, reserve a
+  one-level subdomain under `VITE_SITES_ROOT_DOMAIN`, and release a subdomain; members read
+  only. **No site content, upload, deployment or serving path exists yet.**
+- **Not built yet:** site content/uploads, deploys, custom domains, billing/payments
+  (Phase 11), deployed Workers, DNS records, Cloudflare R2/KV and hosted Supabase
+  deployment. **No demo data, charts, counters or success messages** — nothing is faked.
 - A full local Supabase stack (Docker) is required for database work **and for
   `pnpm test:e2e`**; see [Supabase local development](#supabase-local-development).
 
-Planned but unbuilt navigation items (Sites, Domains, Deploys, Billing) render as
-disabled text labelled **Coming soon**; they are not links and cannot be navigated to.
+Built navigation: Overview, Team and Sites are live links. Domains, Deploys and Billing
+remain disabled text labelled **Coming soon** and cannot be navigated to.
 Team is enabled and routes to `/dashboard/team`.
 
 ## Requirements
@@ -144,7 +150,7 @@ src/
   app/           providers (TanStack Query), app-level config context, router, app shells
   components/    cross-feature components (ErrorBoundary) and ui/ primitives (Button, Badge)
   config/        Zod-validated environment (env.ts) and product constants (app.ts)
-  features/      feature slices: auth/, organizations/, landing/, dashboard/, errors/, profile/
+  features/      feature slices: auth/, organizations/, sites/, landing/, dashboard/, errors/, profile/
   lib/           helpers (cn) and supabase/ (typed browser client)
   routes/        route path constants
   styles/        Tailwind entry point and design tokens
@@ -272,10 +278,29 @@ The fourth migration, `20261215130000_add_plans_limits_audit.sql`, adds:
   `plan.changed`. Audit failures are logged as warnings and never roll back the main
   operation; metadata never contains emails, tokens or secrets.
 - `public.get_plan_limit(org_id, limit_key)` and
-  `public.check_plan_limit(org_id, limit_key, current_count)` — security-definer helpers
-  for future phases; they require organization membership (or `service_role`) and raise a
-  configuration error for unknown limit keys. Limits are **not enforced yet** because the
-  site/subdomain tables do not exist; billing/payments are Phase 11 (not started).
+  `public.check_plan_limit(org_id, limit_key, current_count)` — security-definer helpers;
+  they require organization membership (or `service_role`) and raise a configuration error
+  for unknown limit keys. The site/subdomain triggers call them before inserts;
+  billing/payments are Phase 11 (not started).
+
+The fifth migration, `20261215140000_add_sites_subdomains.sql`, adds:
+
+- `public.sites` (organization-owned name/slug/status, immutable creator, soft delete via
+  `status = deleted`) and `public.subdomains` (`label` + `root_domain` → generated unique
+  `hostname`, primary flag, reserved/active/disabled status). RLS lets members read and
+  owners/admins create/update; clients have no DELETE privilege.
+- DB-enforced plan limits: `sites` inserts call `check_plan_limit(..., 'websites', ...)`;
+  `subdomains` inserts call `check_plan_limit(..., 'subdomains', ...)`, both under a
+  per-organization advisory lock. A released/disabled subdomain frees its slot.
+- Integrity triggers keep organization/creator/site references immutable, reject nested
+  or invalid labels, reserved infrastructure labels (`api`, `app`, `www`, …), duplicate
+  hostnames and disabled-on-insert rows.
+- Audit actions `site.created`, `site.updated`, `site.deleted`, `subdomain.created`,
+  `subdomain.updated`, `subdomain.released` with minimal metadata.
+
+The dashboard adds `/dashboard/sites` and `/dashboard/sites/:siteId` (create/list sites,
+reserve/release one-level subdomains under `VITE_SITES_ROOT_DOMAIN`; members read-only).
+No site content, upload, deployment or serving path exists yet.
 
 After changing the schema, regenerate the committed types:
 
@@ -359,13 +384,14 @@ main.tsx → App → ErrorBoundary → AppConfigProvider → AppProviders
   the summary, the overview and any organization-scoped screen.
 - **Dashboard overview (`/dashboard`):** shows only real data — the active organization
   name and the viewer's role — plus a clearly marked static placeholder ("Your websites,
-  subdomains, and deployments will appear here"), a shortcut to the Team page
-  ("Manage members") and disabled "Coming soon" rows for Sites/Domains/Deploys/Billing. No
-  counts, charts or simulated metrics are rendered.
-- **Permission-aware navigation:** `navigation.ts` keeps Overview and Team as live links;
-  Team is visible to members too (the team page itself is read-only for them). Disabled
-  items stay inert text labelled "Coming soon", and the shell renders no admin-only actions
-  (invite/role/remove controls live only on the Team page, gated by the viewer's role).
+  subdomains, and deployments will appear here"), shortcuts to the Sites and Team pages
+  ("Manage sites", "Manage members") and disabled "Coming soon" rows for
+  Domains/Deploys/Billing. No counts, charts or simulated metrics are rendered.
+- **Permission-aware navigation:** `navigation.ts` keeps Overview, Team and Sites as live
+  links; Team and Sites are visible to members too (both pages are read-only for them).
+  Disabled items stay inert text labelled "Coming soon", and the shell renders no
+  admin-only actions (invite/role/remove/site controls live only on their pages, gated by
+  the viewer's role).
 - **Team page (`/dashboard/team`):** organization name, the viewer's role, members with
   role badges, and RBAC-aware controls:
   - owners: role select with `member`/`admin`/`owner`, remove, invite, revoke; the last
@@ -396,6 +422,20 @@ main.tsx → App → ErrorBoundary → AppConfigProvider → AppProviders
   second user in a separate browser context, accepts the link and checks the membership
   row through the public API. `pnpm verify:tenancy` covers the `accept_invitation` RPC
   (wrong email, invalid token, expired, already accepted, valid accept + membership row).
+
+## Sites and subdomains
+
+- `/dashboard/sites` lists the active organization's sites (newest first) and lets owners/admins
+  create one. `/dashboard/sites/:siteId` shows the site, its reserved subdomains, and a form to
+  reserve or release a one-level subdomain. Members can read but not create or release.
+- Every request goes through `src/features/sites/api.ts` (typed browser client only); RLS and the
+  Postgres triggers are the security boundary. Errors are mapped to static messages
+  (`limit_reached`, `conflict`, `not_allowed`, `invalid`, `network`).
+- Plan limits are enforced by `BEFORE INSERT` triggers using `check_plan_limit` under a
+  per-organization advisory lock. The free plan allows one website and one subdomain; a released
+  subdomain frees its slot.
+- Subdomains are one-level only (`<label>.<VITE_SITES_ROOT_DOMAIN>`); the database rejects invalid,
+  nested, duplicate and reserved labels. No DNS record or Worker route is created per subdomain.
 
 ## Cloudflare (server-side foundation and Router Worker scaffold)
 
@@ -446,7 +486,7 @@ yet.
 
 The wildcard DNS plan (`*` AAAA `100::` proxied + `app`/`api`/`www` records, Worker route
 `*.livocal.app/*` → Router Worker, one-level subdomain SSL limitation) is documented in
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#9-cloudflare-base-phase-3). Actual DNS/Worker
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#10-cloudflare-base-phase-3). Actual DNS/Worker
 setup happens in Steps 3.2b–3.3.
 
 **Wrangler scaffold** — `wrangler.toml` at the repository root points at
@@ -549,6 +589,6 @@ merging" and select the `ci` check.
   analytics or session-replay tools.
 - `platform_admins` has no RLS policies and no privileges for `anon`/`authenticated`;
   never query it from the browser.
-- Roles, organizations and tenant-scoped permissions are Phase 2 work. Tenancy schema,
-  RBAC and the organization/team UI are BUILT (Steps 2.1-2.2); plan limits and audit log
-  are PLANNED (Step 2.4).
+- Tenant schema, RBAC, organization/team UI, sites/subdomains and plan-limit enforcement
+  are BUILT (Steps 2.1-2.4 and 4.1-4.2). Site content, uploads, deployments, custom domains,
+  Cloudflare resources and billing are PLANNED for later phases.

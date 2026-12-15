@@ -7,7 +7,7 @@ import { buttonStyles } from '@/components/ui/button-styles';
 import { useOrganization } from '@/features/organizations/organization-context';
 import { ROUTES } from '@/routes/paths';
 
-const FUTURE_SECTIONS = ['Sites', 'Domains', 'Deploys', 'Billing'] as const;
+const FUTURE_SECTIONS = ['Domains', 'Deploys', 'Billing'] as const;
 
 /**
  * Organization-scoped overview. Shows only real data that exists today — the
@@ -106,6 +106,9 @@ export function DashboardOverview() {
           Shortcuts
         </h2>
         <div className="mt-3 flex flex-col gap-3 sm:flex-row">
+          <Link to={ROUTES.sites} className={buttonStyles({ variant: 'secondary' })}>
+            Manage sites
+          </Link>
           <Link to={ROUTES.team} className={buttonStyles({ variant: 'secondary' })}>
             Manage members
           </Link>

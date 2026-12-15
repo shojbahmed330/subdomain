@@ -14,6 +14,8 @@ import { RouteErrorPage } from '@/features/errors/RouteErrorPage';
 import { LandingPage } from '@/features/landing/LandingPage';
 import { InvitationPage } from '@/features/organizations/InvitationPage';
 import { TeamPage } from '@/features/organizations/TeamPage';
+import { SiteDetailPage } from '@/features/sites/SiteDetailPage';
+import { SitesPage } from '@/features/sites/SitesPage';
 import { ROUTES } from '@/routes/paths';
 
 /**
@@ -47,6 +49,8 @@ export const appRoutes: RouteObject[] = [
         children: [
           { index: true, element: <DashboardOverview /> },
           { path: 'team', element: <TeamPage /> },
+          { path: 'sites', element: <SitesPage /> },
+          { path: 'sites/:siteId', element: <SiteDetailPage /> },
         ],
       },
       { path: '*', element: <NotFoundPage /> },

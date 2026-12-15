@@ -8,8 +8,9 @@ project: there is no `supabase link` and no `db push` in this step.
   project. Studio, Storage, Realtime, Analytics and Edge Runtime are disabled. Auth has a
   redirect allow-list for the dev server and the Playwright port, email confirmation is
   disabled locally, and local rate limits are raised for repeated e2e runs.
-- `migrations/` — additive SQL migrations. The first creates `public.profiles`, the
-  `auth.users` insert trigger, the `updated_at` trigger and strict RLS policies.
+- `migrations/` — additive SQL migrations. The first creates `public.profiles`, the second
+  the tenancy tables, the third invitation RPCs, the fourth plans/limits/audit, and the fifth
+  sites/subdomains.
 - Auth redirect URLs built by the app (`<VITE_DASHBOARD_URL>/auth/callback` and
   `…?next=/reset-password`) must stay allow-listed here for local development, and in
   _Authentication → URL Configuration_ for a hosted project.
