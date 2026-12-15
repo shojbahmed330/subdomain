@@ -5,7 +5,7 @@ Operating rules for any agent (human or AI) working in this repository.
 ## Project
 
 **Subdomain** is a multi-tenant SaaS for publishing customer websites on subdomains
-(planned customer-site root domain: `livocal.app`). The dashboard lives at
+(planned customer-site root domain: `livocal.tech`). The dashboard lives at
 `https://github.com/shojbahmed330/subdomain` (public) and is deployed later.
 
 Current stack: React, Vite, TypeScript, Tailwind CSS, React Router, TanStack Query,

@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "Multi-tenant SaaS for publishing customer websites on subdomains (livocal.app).",
+  "description": "Multi-tenant SaaS for publishing customer websites on subdomains (livocal.tech).",
   "packageManager": "pnpm@12.27.0",
   "engines": {
     "node": ">=24.15.0 <25",

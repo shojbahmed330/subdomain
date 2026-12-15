@@ -42,7 +42,7 @@ const sitesRootDomainSchema = z
   .toLowerCase()
   .regex(
     BARE_HOSTNAME,
-    'must be a bare hostname such as "livocal.app" (no protocol, port, path or trailing dot)',
+    'must be a bare hostname such as "livocal.tech" (no protocol, port, path or trailing dot)',
   );
 
 export const serverEnvSchema = z.object({

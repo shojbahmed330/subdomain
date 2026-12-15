@@ -11,7 +11,7 @@ const VALID_SOURCE = {
   CLOUDFLARE_API_TOKEN: 'cf-test-token-abc123',
   CLOUDFLARE_ACCOUNT_ID: 'a'.repeat(32),
   CLOUDFLARE_ZONE_ID: 'b'.repeat(32),
-  CLOUDFLARE_SITES_ROOT_DOMAIN: 'livocal.app',
+  CLOUDFLARE_SITES_ROOT_DOMAIN: 'livocal.tech',
 } as const;
 
 function issueFor(result: ReturnType<typeof readServerEnv>, variable: string): string | undefined {
@@ -45,7 +45,7 @@ describe('server-side Cloudflare env validation', () => {
       apiToken: VALID_SOURCE.CLOUDFLARE_API_TOKEN,
       accountId: VALID_SOURCE.CLOUDFLARE_ACCOUNT_ID,
       zoneId: VALID_SOURCE.CLOUDFLARE_ZONE_ID,
-      sitesRootDomain: 'livocal.app',
+      sitesRootDomain: 'livocal.tech',
     });
     expect(Object.isFrozen(result.config)).toBe(true);
     expect(Object.keys(result.config).sort()).toEqual([
@@ -73,7 +73,7 @@ describe('server-side Cloudflare env validation', () => {
       apiToken: VALID_SOURCE.CLOUDFLARE_API_TOKEN,
       accountId: VALID_SOURCE.CLOUDFLARE_ACCOUNT_ID,
       zoneId: VALID_SOURCE.CLOUDFLARE_ZONE_ID,
-      sitesRootDomain: 'livocal.app',
+      sitesRootDomain: 'livocal.tech',
     });
     expect(Object.isFrozen(config)).toBe(true);
   });

@@ -803,7 +803,7 @@ Known gaps / next:
 ## Next steps (planned)
 
 - **Step 3.2b — Cloudflare staging DNS and Worker route (approval gate)**: create wildcard
-  `*` AAAA `100::` proxied plus `app`/`api`/`www` records, route `*.livocal.app/*` to the
+  `*` AAAA `100::` proxied plus `app`/`api`/`www` records, route `*.livocal.tech/*` to the
   Router Worker, deploy and verify externally.
 - **Step 3.3 — Worker release pipeline**: PR dry-run, protected deploy, health check,
   version capture and rollback.

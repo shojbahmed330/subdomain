@@ -610,17 +610,17 @@ ever made to the real Cloudflare API in code paths executed by tests or CI.
 **Wildcard DNS and routing plan (documentation only — nothing created yet):**
 
 - Wildcard DNS record: `*` `AAAA` `100::` **proxied** for the sites root domain
-  (`livocal.app`), plus explicit `A`/`AAAA`/`CNAME` records for `app`, `api` and `www`
+  (`livocal.tech`), plus explicit `A`/`AAAA`/`CNAME` records for `app`, `api` and `www`
   pointing at their respective endpoints. `100::` is Cloudflare's discard prefix used as a
   placeholder origin when the Worker intercepts the request; it is not a real server.
-- Worker route plan: `*.livocal.app/*` → **Router Worker** (Step 3.2), which resolves the
+- Worker route plan: `*.livocal.tech/*` → **Router Worker** (Step 3.2), which resolves the
   subdomain to a site and serves content from R2/KV or proxies to the origin.
 - **No DNS API call per new subdomain:** because the wildcard record already routes every
   one-level subdomain through the Worker, creating a new customer subdomain needs only a
   database change plus a KV update (Step 4.3) — never a Cloudflare DNS mutation.
 - **One-level subdomain limit:** Cloudflare's Free Universal SSL covers the apex
-  (`livocal.app`) and single-level wildcard (`*.livocal.app`) only. Deeper names such as
-  `a.b.livocal.app` are not covered by that certificate and would need a separate
+  (`livocal.tech`) and single-level wildcard (`*.livocal.tech`) only. Deeper names such as
+  `a.b.livocal.tech` are not covered by that certificate and would need a separate
   certificate (e.g. Advanced Certificate Manager / Total TLS) — unsupported by the
   wildcard-only plan and rejected in future validation.
 - Because the explicit `app`/`api`/`www` records are also one level under the root, they
@@ -650,7 +650,7 @@ record exists, and no Cloudflare resource is created.
 - Docs updated; no database or frontend change.
 
 Known gaps: real wildcard DNS records (`*` AAAA `100::` proxied, `app`/`api`/`www`), the
-`*.livocal.app/*` route and the Worker deploy are gated for Step 3.2b; KV/R2 lookup is
+`*.livocal.tech/*` route and the Worker deploy are gated for Step 3.2b; KV/R2 lookup is
 Steps 4.3/5.3.
 
 ## 11. Non-goals for this step

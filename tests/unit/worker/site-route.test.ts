@@ -15,7 +15,7 @@ import {
 const INPUT: SiteRouteInput = {
   organizationId: '11111111-1111-4111-8111-111111111111',
   siteId: '22222222-2222-4222-8222-222222222222',
-  hostname: 'myshop.livocal.app',
+  hostname: 'myshop.livocal.tech',
   siteStatus: 'published',
   subdomainStatus: 'active',
   artifactPrefix: 'org/111/site/222/version-1',
@@ -24,7 +24,7 @@ const INPUT: SiteRouteInput = {
 
 describe('siteRouteKey', () => {
   it('namespaces the hostname', () => {
-    expect(siteRouteKey('myshop.livocal.app')).toBe('site:myshop.livocal.app');
+    expect(siteRouteKey('myshop.livocal.tech')).toBe('site:myshop.livocal.tech');
   });
 });
 
@@ -52,11 +52,11 @@ describe('buildSiteRoute', () => {
 
   it('normalises the hostname and defaults artifactPrefix to null', () => {
     expect(
-      buildSiteRoute({ ...INPUT, hostname: '  MyShop.Livocal.App. ', artifactPrefix: undefined }),
+      buildSiteRoute({ ...INPUT, hostname: '  MyShop.Livocal.Tech. ', artifactPrefix: undefined }),
     ).toEqual({
       organizationId: INPUT.organizationId,
       siteId: INPUT.siteId,
-      hostname: 'myshop.livocal.app',
+      hostname: 'myshop.livocal.tech',
       status: 'active',
       artifactPrefix: null,
       updatedAt: INPUT.updatedAt,
@@ -83,7 +83,7 @@ describe('serialize/parseSiteRoute', () => {
     ['empty', ''],
     ['not JSON', '{'],
     ['wrong status', JSON.stringify({ ...buildSiteRoute(INPUT), status: 'disabled' })],
-    ['missing ids', JSON.stringify({ status: 'active', hostname: 'myshop.livocal.app' })],
+    ['missing ids', JSON.stringify({ status: 'active', hostname: 'myshop.livocal.tech' })],
     ['bad artifact type', JSON.stringify({ ...buildSiteRoute(INPUT), artifactPrefix: 42 })],
   ])('rejects %s', (_label, raw) => {
     expect(parseSiteRoute(raw)).toBeNull();
@@ -110,7 +110,7 @@ describe('sync/deleteSiteRoute', () => {
   it('writes an active route under the hostname key', async () => {
     const kv = memoryKv();
     await expect(syncSiteRoute(kv, INPUT)).resolves.toBe('written');
-    const raw = kv.map.get('site:myshop.livocal.app');
+    const raw = kv.map.get('site:myshop.livocal.tech');
     expect(raw).toBeDefined();
     expect(parseSiteRoute(raw ?? null)?.siteId).toBe(INPUT.siteId);
   });
@@ -119,13 +119,13 @@ describe('sync/deleteSiteRoute', () => {
     const kv = memoryKv();
     await syncSiteRoute(kv, INPUT);
     await expect(syncSiteRoute(kv, { ...INPUT, siteStatus: 'draft' })).resolves.toBe('deleted');
-    expect(kv.map.has('site:myshop.livocal.app')).toBe(false);
+    expect(kv.map.has('site:myshop.livocal.tech')).toBe(false);
   });
 
   it('deletes a route explicitly', async () => {
     const kv = memoryKv();
     await syncSiteRoute(kv, INPUT);
-    await deleteSiteRoute(kv, '  MyShop.Livocal.App. ');
+    await deleteSiteRoute(kv, '  MyShop.Livocal.Tech. ');
     expect(kv.map.size).toBe(0);
   });
 });

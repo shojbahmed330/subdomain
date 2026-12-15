@@ -1,4 +1,4 @@
-# Project Report — Subdomain (livocal.app)
+# Project Report — Subdomain (livocal.tech)
 
 **Date:** 2026-12-15
 **Repository:** `https://github.com/shojbahmed330/subdomain` (branch `main`)
@@ -52,7 +52,7 @@ plans see [ARCHITECTURE.md](ARCHITECTURE.md); for per-step notes see
 ## 2. Product and architecture
 
 **Subdomain** is a multi-tenant SaaS for publishing customer websites on their own
-subdomains (`<handle>.<sites-root-domain>`, planned `livocal.app`). Customers will upload
+subdomains (`<handle>.<sites-root-domain>`, planned `livocal.tech`). Customers will upload
 or connect a site and publish it; later phases add custom domains, DNS, GitHub deploys
 and billing.
 
@@ -765,7 +765,7 @@ cache entries; mutations invalidate the affected org queries and refresh organiz
   endpoint is wired, so a real request still returns the scaffold/404. Those, plus R2
   content serving, are gated for the infrastructure step.
 - **Cloudflare scaffolding only (Steps 3.1–3.2a):** no DNS records (`*` AAAA `100::`
-  proxied, `app`/`api`/`www`), Worker route `*.livocal.app/*`, deployed Router Worker,
+  proxied, `app`/`api`/`www`), Worker route `*.livocal.tech/*`, deployed Router Worker,
   R2/KV bindings or certificates exist yet — Steps 3.2b–3.3 and 4.3; Wrangler is installed
   and `pnpm worker:dry-run` works; no `cf:verify` script or Edge Function endpoint.
   Cloudflare credentials are documented placeholders only — no real values configured.

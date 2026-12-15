@@ -103,11 +103,13 @@ describe('CloudflareClient', () => {
 
   it('getZone requests /zones/{zone_id}', async () => {
     const mock = fetchMock();
-    mock.mockResolvedValue(successEnvelope({ id: ZONE_ID, name: 'livocal.app', status: 'active' }));
+    mock.mockResolvedValue(
+      successEnvelope({ id: ZONE_ID, name: 'livocal.tech', status: 'active' }),
+    );
 
     const zone = await createClient().getZone();
 
-    expect(zone).toEqual({ id: ZONE_ID, name: 'livocal.app', status: 'active' });
+    expect(zone).toEqual({ id: ZONE_ID, name: 'livocal.tech', status: 'active' });
     const { url, init } = callAt(mock);
     expect(url).toBe(`${CLOUDFLARE_API_BASE_URL}/zones/${ZONE_ID}`);
     expect(init.method).toBe('GET');
@@ -120,7 +122,7 @@ describe('CloudflareClient', () => {
 
     const records = await createClient().listDnsRecords({
       type: 'AAAA',
-      name: 'app.livocal.app',
+      name: 'app.livocal.tech',
       perPage: 50,
       proxied: true,
     });
@@ -132,7 +134,7 @@ describe('CloudflareClient', () => {
       `${CLOUDFLARE_API_BASE_URL}/zones/${ZONE_ID}/dns_records`,
     );
     expect(parsed.searchParams.get('type')).toBe('AAAA');
-    expect(parsed.searchParams.get('name')).toBe('app.livocal.app');
+    expect(parsed.searchParams.get('name')).toBe('app.livocal.tech');
     expect(parsed.searchParams.get('per_page')).toBe('50');
     expect(parsed.searchParams.get('proxied')).toBe('true');
     expect(init.method).toBe('GET');

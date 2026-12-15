@@ -3,7 +3,7 @@
 Multi-tenant SaaS for publishing customer websites on their own subdomains
 (`<handle>.<sites-root-domain>`), built with React + Vite + TypeScript.
 
-> **Naming note** — the product brief describes this platform as `livocal.app`; this
+> **Naming note** — the product brief describes this platform as `livocal.tech`; this
 > repository is named **Subdomain**. No domain is hardcoded anywhere: the customer-site
 > root domain and the dashboard origin both come from validated environment
 > configuration, so renaming the product or moving domains is a config change only.
@@ -499,7 +499,7 @@ scaffold response. Unit tests (`tests/unit/worker/`) run in Node against real
 builds. No deploy, route, DNS or real KV binding exists yet.
 
 The wildcard DNS plan (`*` AAAA `100::` proxied + `app`/`api`/`www` records, Worker route
-`*.livocal.app/*` → Router Worker, one-level subdomain SSL limitation) is documented in
+`*.livocal.tech/*` → Router Worker, one-level subdomain SSL limitation) is documented in
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#10-cloudflare-base-phase-3). Actual DNS/Worker
 setup happens in Steps 3.2b–3.3.
 
@@ -508,7 +508,7 @@ setup happens in Steps 3.2b–3.3.
 `compatibility_date = "2026-12-01"`. It contains no `account_id`, `zone_id`, routes,
 bindings or secrets. `pnpm worker:dry-run` bundles the Worker locally (`dist-worker/` is
 git-ignored); there is no deploy script and no Worker is deployed. Step 3.2b adds the
-wildcard DNS records and the `*.livocal.app/*` route behind explicit approval; Step 3.3
+wildcard DNS records and the `*.livocal.tech/*` route behind explicit approval; Step 3.3
 adds the release pipeline. Wrangler is pinned as a devDependency (`4.173.1`).
 
 ## Design system

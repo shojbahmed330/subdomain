@@ -1,4 +1,4 @@
-# Roadmap — Subdomain (livocal.app)
+# Roadmap — Subdomain (livocal.tech)
 
 **Date:** 2026-12-15
 **Repository:** `https://github.com/shojbahmed330/subdomain` (branch `main`)
@@ -152,8 +152,8 @@ Invariants for every remaining phase:
    `organization_id`; browser access is deny-by-default; service role is server-side only.
 3. **One wildcard DNS record, no DNS call per subdomain.** A new subdomain changes database
    metadata plus KV, not Cloudflare DNS.
-4. **Only one-level subdomains are supported** under the root (`<handle>.livocal.app`);
-   `a.b.livocal.app` is rejected unless a separate certificate strategy is approved.
+4. **Only one-level subdomains are supported** under the root (`<handle>.livocal.tech`);
+   `a.b.livocal.tech` is rejected unless a separate certificate strategy is approved.
 5. **Plan limits are read from `plans` / `plan_limits` through `check_plan_limit`.** No
    hardcoded limits, no client-side enforcement as the boundary.
 6. **Audit events are immutable and minimal.** Never store tokens, emails, passwords,
@@ -797,7 +797,7 @@ The product is feature-complete when a customer can:
 1. Sign up, create an organization and invite team members.
 2. Create a site and reserve a one-level subdomain within their plan limits.
 3. Upload a static site or connect a repository, build it in isolation and deploy it.
-4. See the site served at `<handle>.livocal.app` with no per-subdomain DNS call.
+4. See the site served at `<handle>.livocal.tech` with no per-subdomain DNS call.
 5. Connect a custom domain, verify DNS and serve it with a valid certificate.
 6. View deploy history and roll back safely.
 7. Upgrade/downgrade a plan and see limits enforced consistently.
