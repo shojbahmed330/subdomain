@@ -1917,6 +1917,139 @@ check(
   `rows=${unsafeAuditMetadata}`,
 );
 
+// Concurrency: the per-organization advisory lock must keep two concurrent
+// inserts from both passing the plan-limit check. The creator's owner membership
+// is added by an AFTER INSERT trigger, so organizations are created without
+// RETURNING and fetched with a follow-up SELECT.
+const concurrencyOrgSlug = `conc-${runId}`;
+const createConcurrencyOrg = await userA.client
+  .from('organizations')
+  .insert({ name: 'Concurrency Org', slug: concurrencyOrgSlug });
+const concurrencyOrg = await userA.client
+  .from('organizations')
+  .select('id')
+  .eq('slug', concurrencyOrgSlug)
+  .maybeSingle();
+const concResults = await Promise.all([
+  userA.client
+    .from('sites')
+    .insert({
+      organization_id: concurrencyOrg.data?.id,
+      name: 'Concurrent Site A',
+      slug: `conc-a-${runId}`,
+    })
+    .select('id')
+    .single(),
+  userA.client
+    .from('sites')
+    .insert({
+      organization_id: concurrencyOrg.data?.id,
+      name: 'Concurrent Site B',
+      slug: `conc-b-${runId}`,
+    })
+    .select('id')
+    .single(),
+]);
+const concSuccesses = concResults.filter((result) => result.error === null);
+const concLimitErrors = concResults.filter((result) =>
+  /Plan limit reached for websites/.test(result.error?.message ?? ''),
+);
+check(
+  'concurrent site inserts cannot exceed the free plan website limit',
+  createConcurrencyOrg.error === null &&
+    concurrencyOrg.error === null &&
+    concSuccesses.length === 1 &&
+    concLimitErrors.length === 1 &&
+    concSuccesses[0]?.data?.id !== undefined,
+  `success=${concSuccesses.length} limit=${concLimitErrors.length}`,
+);
+
+const concSubdomainResults = await Promise.all([
+  userA.client
+    .from('subdomains')
+    .insert({
+      site_id: concSuccesses[0]?.data?.id,
+      organization_id: concurrencyOrg.data?.id,
+      label: `conc-sub-a-${runId}`,
+      root_domain: 'sites.example.com',
+    })
+    .select('id')
+    .single(),
+  userA.client
+    .from('subdomains')
+    .insert({
+      site_id: concSuccesses[0]?.data?.id,
+      organization_id: concurrencyOrg.data?.id,
+      label: `conc-sub-b-${runId}`,
+      root_domain: 'sites.example.com',
+    })
+    .select('id')
+    .single(),
+]);
+const concSubdomainSuccesses = concSubdomainResults.filter((result) => result.error === null);
+const concSubdomainLimitErrors = concSubdomainResults.filter((result) =>
+  /Plan limit reached for subdomains/.test(result.error?.message ?? ''),
+);
+check(
+  'concurrent subdomain inserts cannot exceed the free plan subdomains limit',
+  concSubdomainSuccesses.length === 1 &&
+    concSubdomainLimitErrors.length === 1 &&
+    concSubdomainSuccesses[0]?.data?.id !== undefined,
+  `success=${concSubdomainSuccesses.length} limit=${concSubdomainLimitErrors.length}`,
+);
+
+// The lock is per organization, so concurrent inserts into two different
+// fresh organizations (each with free-plan website capacity) must both succeed.
+const crossOrgASlug = `conc-org-a-${runId}`;
+const crossOrgBSlug = `conc-org-b-${runId}`;
+const createCrossOrgA = await userA.client
+  .from('organizations')
+  .insert({ name: 'Concurrency Org A', slug: crossOrgASlug });
+const createCrossOrgB = await userA.client
+  .from('organizations')
+  .insert({ name: 'Concurrency Org B', slug: crossOrgBSlug });
+const crossOrgA = await userA.client
+  .from('organizations')
+  .select('id')
+  .eq('slug', crossOrgASlug)
+  .maybeSingle();
+const crossOrgB = await userA.client
+  .from('organizations')
+  .select('id')
+  .eq('slug', crossOrgBSlug)
+  .maybeSingle();
+const crossOrgResults = await Promise.all([
+  userA.client
+    .from('sites')
+    .insert({
+      organization_id: crossOrgA.data?.id,
+      name: 'Cross-org Site A',
+      slug: `cross-a-${runId}`,
+    })
+    .select('id')
+    .single(),
+  userA.client
+    .from('sites')
+    .insert({
+      organization_id: crossOrgB.data?.id,
+      name: 'Cross-org Site B',
+      slug: `cross-b-${runId}`,
+    })
+    .select('id')
+    .single(),
+]);
+const crossOrgSuccesses = crossOrgResults.filter((result) => result.error === null);
+check(
+  'concurrent inserts in different organizations do not block each other',
+  createCrossOrgA.error === null &&
+    createCrossOrgB.error === null &&
+    crossOrgA.error === null &&
+    crossOrgB.error === null &&
+    crossOrgSuccesses.length === 2 &&
+    crossOrgResults.every((result) => result.data?.id !== undefined),
+  `success=${crossOrgSuccesses.length}`,
+);
+
 // Audit failure resilience: temporarily break the audit insert for member.invited
 // with a CHECK constraint, create an invitation, and confirm it still succeeds.
 const invitesBeforeProbe = await userA.client
