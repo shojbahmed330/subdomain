@@ -64,19 +64,20 @@ The repository already has a working rhythm. Every step keeps it:
 
 ### 2.1 Completed phases
 
-| Phase                  | Scope                                                                                                                                           | Status                               | Evidence                                                                                                        |
-| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
-| Phase 1, Steps 1.1–1.4 | Vite/React/TypeScript foundation, design tokens, Supabase `profiles` + RLS, email auth, protected dashboard, GitHub Actions CI                  | **DONE**                             | 13 RLS checks, auth e2e, green CI; commits `c5566ca` … `2bddc9e`                                                |
-| Phase 2, Step 2.1      | Organizations, memberships, invitations, `platform_admins`, DB-enforced RBAC, personal organization on signup                                   | **DONE**                             | Migration `20261215090000_create_tenancy.sql`, 51 initial tenancy checks                                        |
-| Phase 2, Step 2.2      | Organization switcher, team page, invitation acceptance RPC + public invitation page                                                            | **DONE**                             | Migration `20261215120000_add_accept_invitation_rpc.sql`, 66 tenancy checks                                     |
-| Phase 2, Step 2.3      | Dashboard shell context, organization-scoped overview, permission-aware navigation                                                              | **DONE**                             | 20 unit files / 193 tests, 26 e2e tests at that step                                                            |
-| Phase 2, Step 2.4      | Plans, plan limits, organization plan columns, audit log + seven audit triggers, `check_plan_limit` / `get_plan_limit`                          | **DONE**                             | Migration `20261215130000_add_plans_limits_audit.sql`, 107 tenancy checks                                       |
-| Phase 3, Step 3.1      | Server-side Cloudflare env validation, framework-agnostic API client, `wrangler.toml` scaffold, import boundary, mocked tests                   | **DONE**                             | Commit `fe10941`; 3 files / 27 new unit tests                                                                   |
-| Phase 3, Step 3.2a     | Router Worker source, host validation, health/placeholder, Wrangler devDependency + dry-run, 15 Node unit tests                                 | **DONE**                             | `workers/router/`, `tests/unit/worker/router.test.ts`, `pnpm worker:dry-run`                                    |
-| Phase 3, Step 3.2b     | Router Worker deployed on `livocal.tech`, `*.livocal.tech/*` route, `SITES` KV namespace created/bound, 38 worker tests, live smoke             | **DONE**                             | `wrangler.toml`, live health 200 / unknown 404 / KV round-trip                                                  |
-| Phase 3, Step 3.3      | Protected Worker release/rollback workflow, staging environment separation, smoke script, version capture, runbook                              | **BUILT** (approved release pending) | `.github/workflows/worker-release.yml`, `wrangler.toml` `[env.staging]`, 75 worker tests, `docs/RUNBOOKS.md` §3 |
-| Phase 4, Steps 4.1–4.2 | Sites/subdomains schema, RLS, plan-limit triggers, audit, sites API + list/detail UI, 38 unit + 1 e2e test                                      | **DONE**                             | Migration `20261215140000_add_sites_subdomains.sql`; 133 tenancy checks; `src/features/sites/`                  |
-| Phase 4, Step 4.3      | KV route contract + `SITES` namespace + Router lookup + server-side sync Edge Function source + rebuild CLI/runbook (end-to-end wiring pending) | **PARTIAL**                          | `site-route.ts`, `sync-site-route/`, `rebuild:kv`, 34 files / 399 unit tests; deploy/client invocation pending  |
+| Phase                  | Scope                                                                                                                                                                            | Status                                      | Evidence                                                                                                                             |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Phase 1, Steps 1.1–1.4 | Vite/React/TypeScript foundation, design tokens, Supabase `profiles` + RLS, email auth, protected dashboard, GitHub Actions CI                                                   | **DONE**                                    | 13 RLS checks, auth e2e, green CI; commits `c5566ca` … `2bddc9e`                                                                     |
+| Phase 2, Step 2.1      | Organizations, memberships, invitations, `platform_admins`, DB-enforced RBAC, personal organization on signup                                                                    | **DONE**                                    | Migration `20261215090000_create_tenancy.sql`, 51 initial tenancy checks                                                             |
+| Phase 2, Step 2.2      | Organization switcher, team page, invitation acceptance RPC + public invitation page                                                                                             | **DONE**                                    | Migration `20261215120000_add_accept_invitation_rpc.sql`, 66 tenancy checks                                                          |
+| Phase 2, Step 2.3      | Dashboard shell context, organization-scoped overview, permission-aware navigation                                                                                               | **DONE**                                    | 20 unit files / 193 tests, 26 e2e tests at that step                                                                                 |
+| Phase 2, Step 2.4      | Plans, plan limits, organization plan columns, audit log + seven audit triggers, `check_plan_limit` / `get_plan_limit`                                                           | **DONE**                                    | Migration `20261215130000_add_plans_limits_audit.sql`, 107 tenancy checks                                                            |
+| Phase 3, Step 3.1      | Server-side Cloudflare env validation, framework-agnostic API client, `wrangler.toml` scaffold, import boundary, mocked tests                                                    | **DONE**                                    | Commit `fe10941`; 3 files / 27 new unit tests                                                                                        |
+| Phase 3, Step 3.2a     | Router Worker source, host validation, health/placeholder, Wrangler devDependency + dry-run, 15 Node unit tests                                                                  | **DONE**                                    | `workers/router/`, `tests/unit/worker/router.test.ts`, `pnpm worker:dry-run`                                                         |
+| Phase 3, Step 3.2b     | Router Worker deployed on `livocal.tech`, `*.livocal.tech/*` route, `SITES` KV namespace created/bound, 38 worker tests, live smoke                                              | **DONE**                                    | `wrangler.toml`, live health 200 / unknown 404 / KV round-trip                                                                       |
+| Phase 3, Step 3.3      | Protected Worker release/rollback workflow, staging environment separation, smoke script, version capture, runbook                                                               | **BUILT** (approved release pending)        | `.github/workflows/worker-release.yml`, `wrangler.toml` `[env.staging]`, 75 worker tests, `docs/RUNBOOKS.md` §3                      |
+| Phase 4, Steps 4.1–4.2 | Sites/subdomains schema, RLS, plan-limit triggers, audit, sites API + list/detail UI, 38 unit + 1 e2e test                                                                       | **DONE**                                    | Migration `20261215140000_add_sites_subdomains.sql`; 133 tenancy checks; `src/features/sites/`                                       |
+| Phase 4, Step 4.3      | KV route contract + `SITES` namespace + Router lookup + server-side sync Edge Function source + rebuild CLI/runbook (end-to-end wiring pending)                                  | **PARTIAL**                                 | `site-route.ts`, `sync-site-route/`, `rebuild:kv`, 34 files / 399 unit tests; deploy/client invocation pending                       |
+| Phase 4, Step 4.4      | Serving integration and limit audit — concurrent plan-limit proof (3 checks), read-only KV/DB reconciliation check (`pnpm check:kv`) + runbook; full staging serving e2e pending | **PARTIAL** (local done; staging e2e gated) | `scripts/verify-tenancy-rls.mjs` (136 checks), `scripts/check-site-routes.mjs`, `site-route-reconcile.ts`; 36 files / 436 unit tests |
 
 ### 2.2 What exists in the repository today
 
@@ -113,8 +114,10 @@ The repository already has a working rhythm. Every step keeps it:
 - `supabase/functions/_shared/env.ts` — Zod validation of server-side Cloudflare variables
   (token, account, zone, sites root domain, KV namespace id).
 - `supabase/functions/_shared/cloudflare/` — typed API client for token verification, zones,
-  DNS records and KV put/delete/list; shared `site:<hostname>` route contract; per-site sync
-  and deterministic rebuild planner; KV store adapter.
+  DNS records and KV put/get/delete/list (read-only `getKvValue` added in Step 4.4A);
+  shared `site:<hostname>` route contract; per-site sync and deterministic rebuild planner;
+  KV store adapter; shared operator Postgres snapshot loader (`site-route-snapshot.ts`) and
+  read-only reconciliation check (`site-route-reconcile.ts`).
 - `supabase/functions/sync-site-route/` — server-side Edge Function HTTP handler, Supabase
   gateway (anon key + caller token, RLS + `is_org_admin`) and Deno entry; built and
   unit-tested, not deployed yet.
@@ -128,14 +131,20 @@ The repository already has a working rhythm. Every step keeps it:
   `scripts/worker-version-id.mjs` version capture, `rollback_version_id` /
   `wrangler rollback` path. **Built; first approved release/rollback drill pending.**
 - `scripts/rebuild-site-routes.mjs` — operator-only KV rebuild/repair CLI (`pnpm rebuild:kv`
-  dry-run, `pnpm rebuild:kv:apply` approval gate); `docs/RUNBOOKS.md` procedure.
+  dry-run, `pnpm rebuild:kv:apply` approval gate; shared snapshot loader);
+  `docs/RUNBOOKS.md` procedure.
+- `scripts/check-site-routes.mjs` — read-only KV route drift check CLI (`pnpm check:kv`;
+  exit `0` clean / `1` drift or error; missing/mismatch/orphan; no KV writes or DNS calls;
+  mode/counts/key names only, never values/secrets; hosted reads need explicit approval);
+  `docs/RUNBOOKS.md` §1 "Drift / orphan check".
 - ESLint + unit-test import boundary keeping server-side code out of `src/`; no real
   Cloudflare API call in tests or CI. PR CI runs `pnpm worker:dry-run` only (no secrets, no
   deploy); the release workflow has no pull-request trigger.
 
 **Verification and delivery:**
 
-- 399 unit tests in 34 files; 27 Playwright tests; 133 tenancy checks; 13 profile RLS checks.
+- 436 unit tests in 36 files; 27 Playwright tests; 136 tenancy checks (133 + 3 concurrency
+  checks in Step 4.4A); 13 profile RLS checks.
 - One sequential GitHub Actions `ci` job: frozen install → `pnpm check` → `pnpm worker:dry-run`
   → local Supabase → migration reset → e2e → RLS → tenancy → cleanup.
 - Separate `.github/workflows/worker-release.yml`: manual dispatch or `worker-v*` tag only,
@@ -148,6 +157,10 @@ The repository already has a working rhythm. Every step keeps it:
 - No site content, Deployments, Uploads, Assets or Custom Domains tables; no R2 storage.
 - No deployed Edge Function or dashboard call to `sync-site-route` yet; live KV stays empty
   until an approved rebuild apply (or after staging wiring).
+- No executed Step 4.4 staging serving e2e (create → publish → serve → disable) or live
+  `pnpm check:kv` run against hosted staging yet; both are gated on Step 4.4B approvals and
+  Phase 5 R2 serving. Local concurrency proof and the read-only reconciliation
+  check/runbook exist (`pnpm check:kv`, `docs/RUNBOOKS.md` §1).
 - No staging KV namespace, staging wildcard DNS/route, configured GitHub Environments, or
   executed approved Worker release/rollback drill yet (workflow/config/scripts built).
 - No custom-domain records, TLS automation, build plane or upload/build/deploy/serving path.
@@ -192,18 +205,18 @@ Invariants for every remaining phase:
 
 ## 4. Phase overview
 
-| Phase                                  | Outcome                                                    | Status                                                                                        | Depends on | Approval gate                                       |
-| -------------------------------------- | ---------------------------------------------------------- | --------------------------------------------------------------------------------------------- | ---------- | --------------------------------------------------- |
-| 3. Cloudflare base                     | Wildcard DNS, Router Worker, deploy pipeline               | **3.1–3.2b DONE; 3.3 BUILT (approved release pending)**                                       | 3.1        | **GATE** for staging resources and approved release |
-| 4. Sites, subdomains, serving metadata | Tenant sites + reserved subdomains, KV routing             | **4.1–4.2 DONE; 4.3 contract/Router lookup/sync source/rebuild DONE, staging wiring pending** | 3.2, 2.4   | Server-side write endpoint gated                    |
-| 5. Content ingestion and R2 storage    | Upload, validate and store static artefacts                | **PLANNED**                                                                                   | 4.x        | **GATE** for R2 bucket                              |
-| 6. Build plane                         | GitHub connect, isolated builds, artefacts                 | **PLANNED**                                                                                   | 5.x        | **DECISION + GATE** for queue/containers            |
-| 7. Deployments and rollback            | Versioned deploys, status, rollback, history               | **PLANNED**                                                                                   | 6.x        | No new external resource                            |
-| 8. Custom domains                      | Connect, verify, certify and route customer domains        | **PLANNED**                                                                                   | 3.2, 7.x   | **DECISION + GATE** for TLS/Cloudflare for SaaS     |
-| 9. Dashboard completion                | Sites/Domains/Deploys screens, real overview, audit viewer | **PLANNED**                                                                                   | 4.x–8.x    | No new external resource                            |
-| 10. Security and operations hardening  | Abuse limits, headers, monitoring, backups, admin tooling  | **PLANNED**                                                                                   | 9.x        | **GATE** for production monitoring                  |
-| 11. Billing and plans                  | Paid subscriptions, plan changes, invoices, entitlements   | **PLANNED**                                                                                   | 9.x        | **DECISION + GATE** for payment provider            |
-| 12. Production launch                  | Hosted Supabase, production Cloudflare, release, on-call   | **PLANNED**                                                                                   | 10.x, 11.x | **GATE** for every production resource              |
+| Phase                                  | Outcome                                                    | Status                                                                                                                              | Depends on | Approval gate                                       |
+| -------------------------------------- | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ---------- | --------------------------------------------------- |
+| 3. Cloudflare base                     | Wildcard DNS, Router Worker, deploy pipeline               | **3.1–3.2b DONE; 3.3 BUILT (approved release pending)**                                                                             | 3.1        | **GATE** for staging resources and approved release |
+| 4. Sites, subdomains, serving metadata | Tenant sites + reserved subdomains, KV routing             | **4.1–4.3 DONE (staging wiring pending); 4.4 PARTIAL — concurrency proof + reconciliation check/runbook DONE, staging e2e pending** | 3.2, 2.4   | Server-side write endpoint gated                    |
+| 5. Content ingestion and R2 storage    | Upload, validate and store static artefacts                | **PLANNED**                                                                                                                         | 4.x        | **GATE** for R2 bucket                              |
+| 6. Build plane                         | GitHub connect, isolated builds, artefacts                 | **PLANNED**                                                                                                                         | 5.x        | **DECISION + GATE** for queue/containers            |
+| 7. Deployments and rollback            | Versioned deploys, status, rollback, history               | **PLANNED**                                                                                                                         | 6.x        | No new external resource                            |
+| 8. Custom domains                      | Connect, verify, certify and route customer domains        | **PLANNED**                                                                                                                         | 3.2, 7.x   | **DECISION + GATE** for TLS/Cloudflare for SaaS     |
+| 9. Dashboard completion                | Sites/Domains/Deploys screens, real overview, audit viewer | **PLANNED**                                                                                                                         | 4.x–8.x    | No new external resource                            |
+| 10. Security and operations hardening  | Abuse limits, headers, monitoring, backups, admin tooling  | **PLANNED**                                                                                                                         | 9.x        | **GATE** for production monitoring                  |
+| 11. Billing and plans                  | Paid subscriptions, plan changes, invoices, entitlements   | **PLANNED**                                                                                                                         | 9.x        | **DECISION + GATE** for payment provider            |
+| 12. Production launch                  | Hosted Supabase, production Cloudflare, release, on-call   | **PLANNED**                                                                                                                         | 10.x, 11.x | **GATE** for every production resource              |
 
 Recommended order is top-to-bottom. Billing is deliberately late (Phase 11) so payment
 provider, tax and currency decisions do not block the serving/build core.
@@ -422,24 +435,57 @@ Members are read-only; no fake counts or site content.
 - [x] KV namespace rollback explained (delete namespace / redeploy previous binding; also
       `docs/RUNBOOKS.md`).
 
-### Step 4.4 — Serving integration and limit audit
+### Step 4.4 — Serving integration and limit audit (PARTIAL: local proof + reconciliation done; staging e2e pending)
+
+**Status:** Step 4.4A local work is **DONE** (concurrency proof, read-only reconciliation
+check + runbook, docs). The full staging serving e2e is **NOT RUN** — it needs
+approval-gated hosted staging/`sync-site-route` deployment and Phase 5 R2 content serving.
+No production or hosted resource was touched.
 
 **Goal:** close the loop and prove the control plane, KV and Worker agree.
 
-**Work**
+**Done (Step 4.4A — local, approval-free)**
 
-- End-to-end staging test: create org/site/subdomain → publish fixture → request hostname →
-  correct content; switch tenant → no leakage.
-- Verify plan-limit enforcement under concurrent requests; add a database-level test/lock.
-- Add operational checks for orphan KV entries and orphan DB rows; document reconciliation.
-- Update `ARCHITECTURE`, `README`, `PROGRESS`, `REPORT` and this roadmap.
+- [x] Concurrent plan-limit proof: `scripts/verify-tenancy-rls.mjs` adds three checks
+      (133 → 136) — concurrent site inserts in one free-plan organization yield exactly one
+      success and one plan-limit rejection; concurrent subdomain inserts behave the same;
+      concurrent inserts in different organizations both succeed (per-organization advisory
+      lock in the existing triggers; no migration needed).
+- [x] Read-only reconciliation check runnable: `CloudflareClient.getKvValue`, shared
+      `site-route-snapshot.ts` loader, `site-route-reconcile.ts` (`checkSiteRoutes`),
+      `scripts/check-site-routes.mjs` + `pnpm check:kv` (missing/mismatch/orphan; exit `0`
+      clean / `1` drift or failure; no KV writes or DNS calls; mode, counts and key names
+      only — never values, tokens, service-role key or response bodies).
+- [x] Reconciliation documented: `docs/RUNBOOKS.md` §1 "Drift / orphan check" (read-only
+      nature, required env, finding meanings, exit codes, hosted read approval, remediation
+      via the existing dry-run → approved `apply` flow); `AGENTS.md` rules updated
+      (production databases never accessed or modified; only non-production hosted targets
+      may be read/apply with explicit approval).
+- [x] Docs and housekeeping updated (`README`, `AGENTS`, `ARCHITECTURE`, `PROGRESS`,
+      `REPORT`, this roadmap, plan checkboxes; `.superpowers` in `.prettierignore`).
+- [x] No production or hosted resource touched: all tests local/mocked; live `check:kv` /
+      `rebuild:kv` not run against real KV.
+
+**Still pending / gated**
+
+- [ ] Full staging serving e2e: create org/site/subdomain → publish fixture → request
+      hostname → correct content; switch tenant → no leakage. Requires Step 4.4B approvals
+      (hosted Supabase staging project, staging Cloudflare KV namespace/route, GitHub
+      Environments, deploy `sync-site-route` + wire dashboard invocation with idempotent
+      retry on `502`/`503`) and Phase 5 R2 content serving.
+- [ ] Run `pnpm rebuild:kv` dry-run + `pnpm check:kv` against staging after provisioning and
+      document reconciliation evidence (non-production target, explicit approval).
 
 **Acceptance**
 
-- [ ] The full create → publish → serve → disable flow passes against staging.
-- [ ] Limits cannot be bypassed by concurrent inserts.
-- [ ] Reconciliation is documented and runnable.
-- [ ] No real production resource was touched without approval.
+- [ ] The full create → publish → serve → disable flow passes against staging — **NOT RUN**
+      (blocked on approvals and Phase 5 R2 serving).
+- [x] Limits cannot be bypassed by concurrent inserts — proven locally by the three
+      concurrency checks in `verify-tenancy-rls.mjs` (136 total).
+- [x] Reconciliation is documented and runnable — `pnpm check:kv` + `docs/RUNBOOKS.md` §1
+      (covered by mocked unit tests; live staging run pending approval).
+- [x] No real production resource was touched without approval — all tests local/mocked;
+      production databases are never accessed or modified.
 
 ---
 
@@ -803,8 +849,15 @@ These are the next concrete units after this roadmap is approved:
    Function source, KV client methods, rebuild CLI and runbook built and unit-tested.
    Still to do (Step 4.4/staging): deploy the function, invoke it from the dashboard,
    live end-to-end smoke, and R2 serving (Phase 5).
+7. **Step 4.4 — Serving integration and limit audit — PARTIAL (local done; staging e2e pending).**
+   Concurrency proof (136 tenancy checks) and read-only reconciliation check/runbook
+   (`pnpm check:kv`, `docs/RUNBOOKS.md` §1) done for Step 4.4A. Remaining, approval-gated:
+   hosted staging + `sync-site-route` deploy/dashboard wiring (4.4B), Phase 5 R2 content
+   serving, then full create → publish → serve → disable staging e2e and live
+   reconciliation evidence (4.4C).
 
-After these six, stop and review before uploads/builds (Phase 5–6).
+After these steps, stop and review before uploads/builds (Phase 5–6); Step 4.4C staging
+e2e runs after Phase 5 R2 serving and the Step 4.4B approvals.
 
 ---
 

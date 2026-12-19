@@ -84,7 +84,7 @@ Estimates assume one experienced developer with AI assistance and decisions/appr
 - Consumes: existing `userA` authenticated Supabase client, `runId`, `check(name, condition, detail)`, and the database triggers `enforce_site_plan_limit` / `enforce_subdomain_plan_limit` (per-organization `pg_advisory_xact_lock` + `check_plan_limit`).
 - Produces: three new PASS checks (133 → 136 tenancy checks).
 
-- [ ] **Step 1: Add the three concurrency checks**
+- [x] **Step 1: Add the three concurrency checks**
 
 ```js
 const concurrencyOrg = await userA.client
@@ -128,13 +128,13 @@ check(
 
 Then the analogous two concurrent `subdomains` inserts on `concSuccesses[0].data.id` (labels `conc-sub-a-${runId}` / `conc-sub-b-${runId}`, `root_domain: 'sites.example.com'`) expecting exactly one success and one `/Plan limit reached for subdomains/`, plus a second fresh organization where one concurrent site insert per organization both succeed (`'concurrent inserts in different organizations do not block each other'`).
 
-- [ ] **Step 2: Run the verification script**
+- [x] **Step 2: Run the verification script**
 
 Run: `pnpm verify:tenancy`
 Expected: `All tenancy RLS/RBAC checks passed.` with the three new PASS lines and total checks **136**.
 If a check fails: do not loosen the check; run `systematic-debugging`. If the DB advisory lock is missing, add a **new** migration (never edit existing migrations), run `pnpm supabase:types`, `pnpm supabase:reset`, then re-run `pnpm verify:tenancy`.
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```bash
 git add scripts/verify-tenancy-rls.mjs
@@ -155,7 +155,7 @@ git commit -m "test(tenancy): prove plan limits under concurrent inserts"
   — `GET /accounts/{account_id}/storage/kv/namespaces/{namespace_id}/values/{key}`; HTTP 200 → raw body text (empty string is a valid value); HTTP 404 → `null`; other non-2xx or unreadable error envelope → `CloudflareApiError` with token redacted; timeout/network → `CloudflareRequestError`; empty key/blank namespace id → `TypeError`; value is never logged.
 - Consumes: existing `kvValuesPath`, timeout/abort and `redactToken` helpers in `client.ts`.
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
 
 In `tests/unit/cloudflare/client.test.ts` add tests with mocked `fetch`:
 
@@ -168,14 +168,14 @@ In `tests/unit/cloudflare/client.test.ts` add tests with mocked `fetch`:
 Run: `pnpm exec vitest run tests/unit/cloudflare/client.test.ts`
 Expected: FAIL — `client.getKvValue is not a function`.
 
-- [ ] **Step 2: Implement `getKvValue` minimally**
+- [x] **Step 2: Implement `getKvValue` minimally**
 
 Add a raw-response helper in `CloudflareClient` using the existing timeout/abort pattern: on 404 return `null`; on 200 return `await response.text()`; otherwise parse the Cloudflare error envelope when present and throw `CloudflareApiError` with redacted messages; wrap transport failures as `CloudflareRequestError`.
 
 Run: `pnpm exec vitest run tests/unit/cloudflare/client.test.ts`
 Expected: PASS (all tests including existing ones).
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```bash
 git add supabase/functions/_shared/cloudflare/client.ts tests/unit/cloudflare/client.test.ts
@@ -198,7 +198,7 @@ git commit -m "feat(cloudflare): add read-only getKvValue client method"
 - Consumes: `SiteRouteSyncSite`, `SiteRouteSyncSubdomain` from `site-route-sync.ts`; uses `fetchImpl` injection for tests.
 - The rebuild CLI output/behavior (`pnpm rebuild:kv -- --help`, dry-run plan) must not change.
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
 
 `tests/unit/cloudflare/site-route-snapshot.test.ts` (node environment, mocked `fetch`):
 
@@ -210,7 +210,7 @@ git commit -m "feat(cloudflare): add read-only getKvValue client method"
 Run: `pnpm exec vitest run tests/unit/cloudflare/site-route-snapshot.test.ts`
 Expected: FAIL — module not found.
 
-- [ ] **Step 2: Implement and refactor**
+- [x] **Step 2: Implement and refactor**
 
 Move `requireEnv`, `readSupabaseConfig`, `isRecord`, `isUuidString`, `isNonEmptyString`, `fetchPage`, `fetchAllRows`, `mapSnapshot`, `PAGE_SIZE`, `MAX_PAGES`, `REQUEST_TIMEOUT_MS` logic from `scripts/rebuild-site-routes.mjs` into `site-route-snapshot.ts` with the exported interfaces above; update `rebuild-site-routes.mjs` to call `readSupabaseOperatorConfig` + `loadSiteRouteSnapshot`.
 
@@ -220,7 +220,7 @@ Verification:
 - `node scripts/rebuild-site-routes.mjs --help` → exit 0 and usage text
 - `pnpm exec vitest run tests/unit/cloudflare/site-route-rebuild.test.ts` → PASS
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```bash
 git add supabase/functions/_shared/cloudflare/site-route-snapshot.ts scripts/rebuild-site-routes.mjs tests/unit/cloudflare/site-route-snapshot.test.ts
@@ -260,7 +260,7 @@ git commit -m "refactor(cloudflare): share operator site-route snapshot loader"
   ```
 - Behavior: uses `planSiteRouteRebuild({ sites, subdomains, existingKeys, rootDomain, prefix })`; `missingKeys` = desired `site:` keys absent from `existingKeys`; for desired keys present, `readValue(key)` is called once — `null` counts as missing, any response not exactly equal to the canonical serialized route counts as `mismatchedKeys`; `orphanKeys` = plan deletes; keys outside `site:` are ignored; `drift = missingKeys.length + mismatchedKeys.length + orphanKeys.length > 0`; report contains key names and counts only, never KV values; snapshot integrity errors propagate as `SiteRouteIntegrityError`.
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
 
 `tests/unit/cloudflare/site-route-reconcile.test.ts` (node, no network) covering:
 
@@ -274,11 +274,11 @@ git commit -m "refactor(cloudflare): share operator site-route snapshot loader"
 Run: `pnpm exec vitest run tests/unit/cloudflare/site-route-reconcile.test.ts`
 Expected: FAIL — module not found.
 
-- [ ] **Step 2: Implement `checkSiteRoutes`**
+- [x] **Step 2: Implement `checkSiteRoutes`**
 
 Reuse `planSiteRouteRebuild`; do not duplicate validation. Run the test file → PASS.
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```bash
 git add supabase/functions/_shared/cloudflare/site-route-reconcile.ts tests/unit/cloudflare/site-route-reconcile.test.ts
@@ -293,7 +293,7 @@ git commit -m "feat(cloudflare): add read-only site route reconciliation check"
 - Modify: `package.json` (add `"check:kv": "node --env-file-if-exists=.env.local scripts/check-site-routes.mjs"`)
 - Modify: `docs/RUNBOOKS.md` §1 (add "Drift / orphan check" subsection)
 
-- [ ] **Step 1: Implement the CLI**
+- [x] **Step 1: Implement the CLI**
 
 - Accepts only `--help`/`-h`; unknown arguments throw a static error.
 - Loads `loadServerEnv(process.env)`, `readSupabaseOperatorConfig(process.env)`, creates `CloudflareClient`, calls `loadSiteRouteSnapshot`, lists existing `site:` keys with `client.listKvKeys(namespaceId, { prefix: SITE_ROUTE_KEY_PREFIX })`, runs `checkSiteRoutes` with `readValue: (key) => client.getKvValue(namespaceId, key)`.
@@ -311,15 +311,15 @@ Orphan KV keys: <K>
 - Exit code `0` when `drift === false` (`No route drift detected.`), `1` when drift exists (`Drift detected: run pnpm rebuild:kv for a dry-run plan, then an approved pnpm rebuild:kv:apply.`); catch block prints `check-site-routes failed: <static message>` and sets exit code 1.
 - Performs **no writes** and never prints values, tokens, service-role key or response bodies.
 
-- [ ] **Step 2: Update runbook**
+- [x] **Step 2: Update runbook**
 
 In `docs/RUNBOOKS.md` §1 add a "Drift / orphan check" subsection documenting: read-only nature (lists `site:` keys + reads active route values), required server-side env, `pnpm check:kv` command, what missing/mismatch/orphan mean (missing = DB route without KV entry / orphan DB row; mismatch = stale KV value; orphan = KV key for disabled/reserved/deleted/absent row), exit codes, hosted target reads require explicit approval, and that remediation is the existing dry-run → approved `pnpm rebuild:kv:apply` flow.
 
-- [ ] **Step 3: Verify locally without network**
+- [x] **Step 3: Verify locally without network**
 
 Run: `node scripts/check-site-routes.mjs --help` → exit 0, usage text; `pnpm run format:check` → pass. Do **not** run the live check against hosted/real KV without approval; unit coverage is mocked.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add scripts/check-site-routes.mjs package.json docs/RUNBOOKS.md
@@ -338,11 +338,11 @@ git commit -m "feat(ops): add read-only kv route drift check cli"
 - Modify: `docs/ROADMAP.md` (Step 4.4 checkboxes/acceptance: concurrent limits ✓, reconciliation documented/runnable ✓, staging create→publish→serve→disable still pending approval + Phase 5 R2; overview table row)
 - Modify: `docs/superpowers/plans/2026-12-20-remaining-roadmap.md` (mark Task 1–5 checkboxes as executed if kept)
 
-- [ ] **Step 1: Format modified files (never `wrangler.toml`)**
+- [x] **Step 1: Format modified files (never `wrangler.toml`)**
 
 Run: `pnpm exec prettier --write README.md AGENTS.md docs/ARCHITECTURE.md docs/PROGRESS.md docs/REPORT.md docs/ROADMAP.md docs/RUNBOOKS.md docs/superpowers/plans/2026-12-20-remaining-roadmap.md package.json scripts/check-site-routes.mjs scripts/rebuild-site-routes.mjs supabase/functions/_shared/cloudflare/client.ts supabase/functions/_shared/cloudflare/site-route-snapshot.ts supabase/functions/_shared/cloudflare/site-route-reconcile.ts tests/unit/cloudflare/client.test.ts tests/unit/cloudflare/site-route-snapshot.test.ts tests/unit/cloudflare/site-route-reconcile.test.ts`
 
-- [ ] **Step 2: Run the full local verification suite**
+- [x] **Step 2: Run the full local verification suite**
 
 Run (local Supabase running via `pnpm supabase:start`):
 
@@ -353,7 +353,7 @@ Run (local Supabase running via `pnpm supabase:start`):
 - `node scripts/check-site-routes.mjs --help` → exit 0
 - `pnpm worker:dry-run` → exit 0 (Worker unchanged)
 
-- [ ] **Step 3: Commit and push**
+- [x] **Step 3: Commit and push**
 
 ```bash
 git add -A

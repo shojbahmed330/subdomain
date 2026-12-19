@@ -18,21 +18,21 @@ Two hard constraints shape every plane below:
 
 ## 2. Planes
 
-| Plane         | Responsibility                                          | Technology                                                                 | Status                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| ------------- | ------------------------------------------------------- | -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Dashboard SPA | Operator UI: overview, sites, domains, deploys, billing | React, Vite, TypeScript, Tailwind, React Router, TanStack Query, RHF + Zod | **BUILT**: shell, routing, tokens, env validation, error handling, auth pages, AuthProvider and ProtectedRoute, organization switcher, active-organization context in the shell, permission-aware navigation, organization-scoped overview, team management page, invitation acceptance page, sites list/detail and subdomain reserve/release. Screens for domains/deploys/billing are **PLANNED**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| Control plane | Tenancy, auth, metadata, jobs, RLS, consent/audit       | Supabase (Postgres, Auth, RLS, Storage, Edge Functions)                    | **BUILT**: `profiles` table + auth flows (email sign-up/sign-in/sign-out/password reset), tenancy schema (`organizations`, `organization_members`, `invitations`, `platform_admins`) with RLS, DB-enforced RBAC and personal-org trigger, generated types, typed browser client. Tenancy **UI** (org switcher, team management, invitations) is **BUILT** for Steps 2.1-2.2; plans, plan limits (`plans`, `plan_limits`, `check_plan_limit`, `get_plan_limit`) and immutable `audit_logs` with owner/admin read access are **BUILT** for Step 2.4; `sites` + `subdomains` with RLS, plan-limit triggers, integrity checks and audit are **BUILT** for Steps 4.1-4.2; the `sync-site-route` Edge Function (KV route sync) is **BUILT** for Step 4.3 (unit-tested, not deployed); payments/billing (Phase 11), other tables (domains, deployments) and other Edge Functions are **PLANNED** |
-| Build plane   | Pull a customer's site, install, build, store artefacts | Cloudflare Workers, Containers, Queues, R2                                 | **PLANNED**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| Serving plane | Serve published sites on subdomains and custom domains  | Cloudflare Workers, R2, KV                                                 | **PARTIAL (Steps 3.2b, 3.3, 4.3)**: Router Worker deployed on `livocal.tech` with a protected release/rollback pipeline (Step 3.3), reads the `SITES` KV binding and serves a placeholder for active routes; KV route contract + server-side sync/rebuild modules built and unit-tested; **PLANNED**: R2 artefact serving (Phase 5), custom domains (Phase 8)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| Edge/DNS      | Wildcard DNS, custom-domain validation, certificates    | Cloudflare                                                                 | **BUILT (Steps 3.1–3.3, 4.3)**: server-side env validation, API client, Router Worker deployed on `livocal.tech` (`*.livocal.tech/*` route, `SITES` KV binding), staging/production Wrangler environments and protected release workflow in `wrangler.toml` / `.github/workflows/worker-release.yml`; **PLANNED**: R2 artefact serving, certificates/custom domains (Phase 5, 8)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| CI            | Typecheck, lint, format, unit tests, build, e2e, RLS    | GitHub Actions                                                             | **BUILT**: `.github/workflows/ci.yml` — one sequential `ci` job on push/PR to `main` with local Supabase stack and Worker dry-run; `.github/workflows/worker-release.yml` — manual/tag-only protected Worker release/rollback (Step 3.3)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| Plane         | Responsibility                                          | Technology                                                                 | Status                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| ------------- | ------------------------------------------------------- | -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Dashboard SPA | Operator UI: overview, sites, domains, deploys, billing | React, Vite, TypeScript, Tailwind, React Router, TanStack Query, RHF + Zod | **BUILT**: shell, routing, tokens, env validation, error handling, auth pages, AuthProvider and ProtectedRoute, organization switcher, active-organization context in the shell, permission-aware navigation, organization-scoped overview, team management page, invitation acceptance page, sites list/detail and subdomain reserve/release. Screens for domains/deploys/billing are **PLANNED**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| Control plane | Tenancy, auth, metadata, jobs, RLS, consent/audit       | Supabase (Postgres, Auth, RLS, Storage, Edge Functions)                    | **BUILT**: `profiles` table + auth flows (email sign-up/sign-in/sign-out/password reset), tenancy schema (`organizations`, `organization_members`, `invitations`, `platform_admins`) with RLS, DB-enforced RBAC and personal-org trigger, generated types, typed browser client. Tenancy **UI** (org switcher, team management, invitations) is **BUILT** for Steps 2.1-2.2; plans, plan limits (`plans`, `plan_limits`, `check_plan_limit`, `get_plan_limit`) and immutable `audit_logs` with owner/admin read access are **BUILT** for Step 2.4; `sites` + `subdomains` with RLS, plan-limit triggers, integrity checks and audit are **BUILT** for Steps 4.1-4.2; the `sync-site-route` Edge Function (KV route sync) is **BUILT** for Step 4.3 (unit-tested, not deployed); concurrent plan-limit proof and the read-only KV/DB reconciliation check are **BUILT** for Step 4.4A; payments/billing (Phase 11), other tables (domains, deployments) and other Edge Functions are **PLANNED** |
+| Build plane   | Pull a customer's site, install, build, store artefacts | Cloudflare Workers, Containers, Queues, R2                                 | **PLANNED**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| Serving plane | Serve published sites on subdomains and custom domains  | Cloudflare Workers, R2, KV                                                 | **PARTIAL (Steps 3.2b, 3.3, 4.3, 4.4A)**: Router Worker deployed on `livocal.tech` with a protected release/rollback pipeline (Step 3.3), reads the `SITES` KV binding and serves a placeholder for active routes; KV route contract + server-side sync/rebuild modules and the read-only `pnpm check:kv` drift check built and unit-tested; **PLANNED**: R2 artefact serving (Phase 5), custom domains (Phase 8), full staging serving e2e                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| Edge/DNS      | Wildcard DNS, custom-domain validation, certificates    | Cloudflare                                                                 | **BUILT (Steps 3.1–3.3, 4.3, 4.4A)**: server-side env validation, API client (incl. read-only `getKvValue`), Router Worker deployed on `livocal.tech` (`*.livocal.tech/*` route, `SITES` KV binding), staging/production Wrangler environments and protected release workflow in `wrangler.toml` / `.github/workflows/worker-release.yml`; **PLANNED**: R2 artefact serving, certificates/custom domains (Phase 5, 8)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| CI            | Typecheck, lint, format, unit tests, build, e2e, RLS    | GitHub Actions                                                             | **BUILT**: `.github/workflows/ci.yml` — one sequential `ci` job on push/PR to `main` with local Supabase stack and Worker dry-run; `.github/workflows/worker-release.yml` — manual/tag-only protected Worker release/rollback (Step 3.3)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 
 The dashboard talks to Supabase Auth (`/auth/v1`) and PostgREST (`/rest/v1`) on the local
 Supabase stack when a user signs in, signs up, resets a password, loads their profile or
 manages sites/subdomains. Server-side modules (`supabase/functions/`) call Cloudflare only
-from the `sync-site-route` Edge Function source and the operator rebuild CLI; the deployed
-Router Worker reads the `SITES` KV binding. No build or serving content plane exists yet and
-no hosted Supabase project is configured.
+from the `sync-site-route` Edge Function source and the operator rebuild/check CLIs; the
+deployed Router Worker reads the `SITES` KV binding. No build or serving content plane
+exists yet and no hosted Supabase project is configured.
 
 ## 3. Repository layout (BUILT)
 
@@ -68,14 +68,18 @@ supabase/
   migrations/*.sql     five migrations: profiles, tenancy, invitations, plans/limits/audit, sites/subdomains
   functions/_shared/   server-side helpers (never imported by src/):
     env.ts               Zod validation of CLOUDFLARE_* server variables
-    cloudflare/client.ts Cloudflare API client (verifyToken, zones, DNS records, KV put/delete/list)
+    cloudflare/client.ts Cloudflare API client (verifyToken, zones, DNS records, KV put/get/delete/list)
     cloudflare/site-route.ts  KV route contract (build/parse/sync/delete, host-under-root)
     cloudflare/kv-store.ts / site-route-sync.ts / site-route-rebuild.ts  KV adapter, per-site sync, rebuild planner/applier
+    cloudflare/site-route-snapshot.ts  shared operator Postgres snapshot loader (service-role REST, pagination)
+    cloudflare/site-route-reconcile.ts read-only KV/DB drift check (missing/mismatch/orphan, key names only)
   functions/sync-site-route/  Edge Function HTTP handler, Supabase gateway and Deno serve entry (not deployed)
-scripts/rebuild-site-routes.mjs  operator-only KV rebuild CLI (dry-run default, --apply gate)
+scripts/check-site-routes.mjs  read-only KV route drift check CLI (pnpm check:kv; exit 0 clean / 1 drift)
+scripts/rebuild-site-routes.mjs  operator-only KV rebuild CLI (dry-run default, --apply gate, shared snapshot loader)
 scripts/worker-smoke.mjs  post-deploy Worker smoke check (health + host parsing, GET only)
 scripts/worker-version-id.mjs  extracts the Worker Version ID from captured deploy output
 scripts/verify-rls.mjs RLS isolation proof (needs the local stack)
+scripts/verify-tenancy-rls.mjs  tenancy RLS/RBAC/plan/site/audit/concurrency proof (136 checks, needs the local stack)
 .github/workflows/worker-release.yml  protected manual/tag-only Worker release + rollback
 wrangler.toml          Workers config: production route/KV + isolated [env.staging]
 workers/router/        deployed Router Worker source + smoke-check/release-log helpers
@@ -470,9 +474,10 @@ Migration `supabase/migrations/20261215140000_add_sites_subdomains.sql`:
 - **Audit:** `site.created`, `site.updated`, `site.deleted`, `subdomain.created`,
   `subdomain.updated`, `subdomain.released` through the existing security-definer
   `record_audit_log`, metadata limited to status/primary flags.
-- **Verification:** `pnpm verify:tenancy` now has 133 checks, including cross-tenant site
-  and subdomain isolation, creator spoofing, invalid/reserved/nested labels, duplicate
-  hostnames, free-plan limits for both tables, quota release, soft delete and audit rows.
+- **Verification:** `pnpm verify:tenancy` had 133 checks at Step 4.1, including
+  cross-tenant site and subdomain isolation, creator spoofing, invalid/reserved/nested
+  labels, duplicate hostnames, free-plan limits for both tables, quota release, soft delete
+  and audit rows; Step 4.4A adds three concurrency checks for **136** total.
 
 Dashboard (`src/features/sites/`):
 
@@ -531,13 +536,54 @@ nosniff`; CORS only for the exact `DASHBOARD_URL` origin. Server env adds requir
   mapping), `sync-gateway.test.ts` (10 incl. timeout, malformed responses, RBAC), plus
   expanded Cloudflare client tests for KV put/delete/list pagination/malformed/repeated
   cursor/limit validation. Full unit suite was 31 files / 370 tests at Step 4.3 (34 files /
-  399 tests after the Step 3.3 Worker release tests). No real network calls.
+  399 tests after the Step 3.3 Worker release tests; 36 files / 436 tests after Step
+  4.4A). No real network calls.
 
 Not yet done / gated: `sync-site-route` has not been deployed to a hosted Supabase
 project and the dashboard does not call it after site/subdomain mutations; local Edge
 Runtime is disabled in `supabase/config.toml`, so end-to-end HTTP invocation is pending
 staging integration (Step 4.4). Live KV stays empty until an approved
 `pnpm rebuild:kv:apply`. R2 artefact serving is Phase 5.
+
+### Step 4.4A — Local concurrency proof and reconciliation check (done; staging e2e pending)
+
+- **Concurrent plan limits:** `scripts/verify-tenancy-rls.mjs` adds three checks
+  (133 → 136): two concurrent `sites` inserts in one fresh free-plan organization yield
+  exactly one success and one `Plan limit reached for websites` error; two concurrent
+  `subdomains` inserts behave the same for `subdomains`; concurrent site inserts into two
+  different organizations both succeed. This proves the per-organization advisory lock in
+  the existing `enforce_site_plan_limit` / `enforce_subdomain_plan_limit` triggers and
+  required no migration. `pnpm verify:tenancy` passes 136/136.
+- **Read-only client method:** `CloudflareClient.getKvValue(namespaceId, key)` GETs a raw
+  KV value — HTTP 200 returns text (empty string is valid), 404 returns `null`, other
+  errors/timeouts/network failures throw typed errors with the token redacted; 7 new tests
+  in `tests/unit/cloudflare/client.test.ts` (24 tests in that file).
+- **Shared snapshot loader:** `supabase/functions/_shared/cloudflare/site-route-snapshot.ts`
+  exports `readSupabaseOperatorConfig` and `loadSiteRouteSnapshot` (keyset pagination, row
+  validation, static errors, 10 s timeout); both `scripts/rebuild-site-routes.mjs` and
+  `scripts/check-site-routes.mjs` use it. 21 new tests.
+- **Reconciliation module:** `supabase/functions/_shared/cloudflare/site-route-reconcile.ts`
+  exports `checkSiteRoutes` (reuses `planSiteRouteRebuild`; returns `activeRoutes`,
+  `missingKeys`, `mismatchedKeys`, `orphanKeys`, `checkedValues`, `drift`; reads only
+  desired active route keys; reports key names/counts only, never values; ignores keys
+  outside the `site:` prefix). 9 new tests.
+- **Read-only CLI + runbook:** `scripts/check-site-routes.mjs` + `pnpm check:kv` loads the
+  Postgres snapshot, lists `site:` keys, compares route values via `getKvValue`, prints
+  `Mode: check`, active routes, missing/mismatched/orphan counts and key names only, exits
+  `0` when clean / `1` on drift or failure, and never writes KV or calls DNS.
+  `docs/RUNBOOKS.md` §1 documents the "Drift / orphan check" (read-only nature, required
+  env, findings, exit codes, hosted read approval, remediation via the existing dry-run →
+  approved apply flow). `AGENTS.md` records the same rules; `.superpowers` (git-ignored
+  SDD scratch) is added to `.prettierignore`.
+- **Tests and counts:** full unit suite 36 files / 436 tests (34 / 399 before Step 4.4A),
+  27 Playwright tests, 13/13 profile RLS, 136/136 tenancy; `pnpm worker:dry-run` and
+  `pnpm worker:dry-run:staging` pass; `node scripts/check-site-routes.mjs --help` exits 0.
+  All tests are local/mocked; no hosted or production resource was touched and no live
+  `pnpm check:kv` was run.
+- **Not run (gated):** the full staging serving e2e (create org/site/subdomain → publish
+  fixture → request hostname → correct content; switch tenant → no leakage) is blocked on
+  approval-gated hosted staging (`sync-site-route` deploy + dashboard invocation) and
+  Phase 5 R2 content serving.
 
 ## 8. Planned data flow (PLANNED)
 
@@ -640,9 +686,11 @@ API in code paths executed by tests or CI.
   (`GET /zones/{zone_id}/dns_records`), `createDnsRecord`
   (`POST /zones/{zone_id}/dns_records`), `updateDnsRecord`
   (`PATCH /zones/{zone_id}/dns_records/{record_id}`), `deleteDnsRecord`
-  (`DELETE /zones/{zone_id}/dns_records/{record_id}`), and Step 4.3 KV methods
+  (`DELETE /zones/{zone_id}/dns_records/{record_id}`), Step 4.3 KV methods
   `putKvValue` (`PUT .../storage/kv/namespaces/{id}/values/{key}`), `deleteKvValue`
-  (`DELETE .../values/{key}`) and `listKvKeys` (`GET .../keys`, cursor-paginated).
+  (`DELETE .../values/{key}`) and `listKvKeys` (`GET .../keys`, cursor-paginated), and
+  the Step 4.4A read-only `getKvValue` (`GET .../values/{key}`; 404 → `null`, raw text
+  otherwise).
 - Base URL `https://api.cloudflare.com/client/v4`; sends `Authorization: Bearer <token>`
   and `Content-Type: application/json`; parses the Cloudflare envelope
   `{ success, errors, messages, result }`.
@@ -773,10 +821,14 @@ release + rollback drill. Production was not redeployed in this step.
 No R2 bucket, upload/build/deploy/rollback path, custom-domain or TLS automation, payment
 or billing integration (Phase 11), site content serving, dashboard invocation/deployment of
 the `sync-site-route` Edge Function, an executed staging Worker release/rollback drill or
-staging KV namespace, analytics, demo data, tables beyond the ten migrations' tables
-(`profiles`, `organizations`, `organization_members`, `invitations`, `platform_admins`,
-`plans`, `plan_limits`, `audit_logs`, `sites`, `subdomains`), plan/billing UI, audit-log
-viewer, or hosted Supabase project/production frontend. Authentication UI covers
-email/password only (no OAuth, MFA or magic links). `sync-site-route` exists as source and
-mocked unit tests only; live KV stays empty until an approved `pnpm rebuild:kv:apply` or
-staging wiring.
+staging KV namespace, or the full staging create → publish → serve → disable e2e flow
+(blocked on Step 4.4B approvals and Phase 5 R2 serving), analytics, demo data, tables beyond
+the ten migrations' tables (`profiles`, `organizations`, `organization_members`,
+`invitations`, `platform_admins`, `plans`, `plan_limits`, `audit_logs`, `sites`,
+`subdomains`), plan/billing UI, audit-log viewer, or hosted Supabase
+project/production frontend. Authentication UI covers email/password only (no OAuth, MFA
+or magic links). `sync-site-route` exists as source and mocked unit tests only; the
+read-only `pnpm check:kv` reconciliation tool exists and is documented, but live KV stays
+empty until an approved `pnpm rebuild:kv:apply` or staging wiring, and no live/hosted check
+was run (hosted reads require explicit approval; production databases are never accessed or
+modified).

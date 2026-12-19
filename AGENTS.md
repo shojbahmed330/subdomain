@@ -115,7 +115,9 @@ Every completion report must include:
   `public.check_plan_limit(org_id, limit_key, current_count)` (and `get_plan_limit` for
   display); never hardcode limit numbers in application code — read the `plans` /
   `plan_limits` tables. Future tenant tables (subdomains, websites, deployments, custom
-  domains) must call `check_plan_limit` before inserting. Limit keys follow lowercase
+  domains) must call `check_plan_limit` before inserting. The existing site/subdomain
+  triggers take a per-organization advisory lock, and `pnpm verify:tenancy` proves
+  concurrent inserts cannot exceed plan limits. Limit keys follow lowercase
   snake_case (`subdomains`, `websites`, `storage_mb`, `deployments_per_month`,
   `custom_domains`; `-1` = unlimited). `plans` and `plan_limits` are read-only reference
   data for clients; `audit_logs` is written only through `public.record_audit_log(...)`
@@ -146,14 +148,23 @@ Every completion report must include:
   uses the anon key plus the caller's Supabase access token and RLS/`is_org_admin` only —
   never `service_role`, never a Cloudflare secret in the response or logs, and it must
   reject cross-site/organization rows or hostnames outside the configured root domain
-  before any KV write. The operator-only rebuild CLI (`scripts/rebuild-site-routes.mjs`)
-  is the only script allowed to read `SUPABASE_SERVICE_ROLE_KEY` (from the server-side,
-  git-ignored env; never printed, logged, committed or used in browser/Edge Function/CI/tests).
+  before any KV write. The operator-only rebuild/check CLIs
+  (`scripts/rebuild-site-routes.mjs`, `scripts/check-site-routes.mjs`) are the only
+  scripts allowed to read `SUPABASE_SERVICE_ROLE_KEY` (from the server-side, git-ignored
+  env; never printed, logged, committed or used in browser/Edge Function/CI/tests).
   `pnpm rebuild:kv` is the default read-only dry run; `pnpm rebuild:kv:apply` requires
-  explicit human approval of the exact Supabase target, Cloudflare account and KV
-  namespace. The rebuild prints only mode, counts and `site:` key names; keys outside the
-  `site:` prefix are never modified; no per-subdomain DNS calls. See
-  `docs/RUNBOOKS.md`.
+  explicit human approval of the exact non-production Supabase target, Cloudflare account
+  and KV namespace. The rebuild prints only mode, counts and `site:` key names; keys
+  outside the `site:` prefix are never modified; no per-subdomain DNS calls.
+  `pnpm check:kv` (`scripts/check-site-routes.mjs`, using the shared
+  `site-route-snapshot.ts` loader and `site-route-reconcile.ts`) is **read-only**: it
+  lists `site:` key names and reads active route values only, never writes KV or calls
+  DNS, exits `0` clean / `1` drift or error, and prints only mode, counts and key names —
+  never KV values, tokens, service-role keys or response bodies. Hosted reads for
+  `check:kv` or `rebuild:kv` require explicit human approval of the exact target, just
+  like `--apply`; production databases are never accessed or modified — only
+  non-production hosted targets may be read (dry run/check) or written (apply) with
+  explicit human approval. See `docs/RUNBOOKS.md`.
 - Router Worker rules (Step 3.2+): the Worker accepts only one-level `<label>.<root>`
   hosts, rejects apex/nested/invalid/reserved/punycode labels, fails closed when
   `SITES_ROOT_DOMAIN` is missing/invalid, never echoes request hosts or secrets, and never

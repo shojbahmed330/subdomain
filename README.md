@@ -8,16 +8,18 @@ Multi-tenant SaaS for publishing customer websites on their own subdomains
 > root domain and the dashboard origin both come from validated environment
 > configuration, so renaming the product or moving domains is a config change only.
 
-## Status: Phase 4 through Step 4.3 built (Router Worker deployed on `livocal.tech`; Step 3.3 release pipeline built, approved release pending)
+## Status: Phase 4 through Step 4.4A built locally (Router Worker deployed on `livocal.tech`; Step 3.3 release pipeline built, approved release pending; Step 4.4 staging e2e pending)
 
 Phase 1 (Steps 1.1-1.4) and Phase 2 (Steps 2.1-2.4) are complete. Phase 3 is built
 through Step 3.3: the Router Worker is deployed on the `livocal.tech` zone with the
 `*.livocal.tech/*` route and the `SITES` KV binding (Step 3.2b), and a protected
 manual/tag-only release workflow with staging/production separation, version capture,
 smoke test and rollback is in place (Step 3.3; no approved staging release has been run
-yet). Phase 4 has started (Steps 4.1-4.2 done; Step 4.3's shared contract, Router lookup,
-real `SITES` namespace, server-side sync Edge Function and KV rebuild CLI are built and
-unit-tested; end-to-end client invocation and hosted deployment are pending staging):
+yet). Phase 4 is in progress: Steps 4.1-4.2 are done; Step 4.3's shared contract, Router
+lookup, real `SITES` namespace, server-side sync Edge Function and KV rebuild CLI are
+built and unit-tested; Step 4.4's local work (concurrent plan-limit proof and the
+read-only KV/DB reconciliation check + runbook) is done. End-to-end client invocation,
+hosted deployment and the full staging serving e2e are pending staging integration:
 
 - **Control plane (1.2, 2.1):** `supabase/` local config, `profiles`, `organizations`,
   `organization_members`, `invitations`, `platform_admins`, signup triggers, strict RLS
@@ -81,9 +83,24 @@ unit-tested; end-to-end client invocation and hosted deployment are pending stag
   the function is not deployed, the dashboard does not invoke it yet and live KV is still
   empty until an approved rebuild apply. **Server-side only:** never write KV from the
   browser.
+- **Serving integration and limit audit (4.4, partial — local proof + reconciliation done; staging e2e pending):**
+  `pnpm verify:tenancy` adds three concurrency checks (136 total) proving the
+  per-organization advisory lock stops concurrent inserts from exceeding the free-plan
+  website/subdomain limits while inserts in different organizations do not block each
+  other. The Cloudflare client gained read-only `getKvValue`, the operator snapshot
+  loader moved into shared `site-route-snapshot.ts` (used by both operator CLIs), and
+  `site-route-reconcile.ts` + `scripts/check-site-routes.mjs` (`pnpm check:kv`) provide a
+  read-only drift check for missing, mismatched and orphan `site:` KV routes (exit `0`
+  clean / `1` drift; key names and counts only; no KV writes). Procedure and approval
+  rules are in [docs/RUNBOOKS.md](docs/RUNBOOKS.md). **Not run:** the full staging
+  create org/site/subdomain → publish fixture → request hostname → correct content flow
+  (plus tenant-switch no-leakage), which needs approval-gated hosted staging/
+  `sync-site-route` deployment and Phase 5 R2 content serving; no live `check:kv` or
+  `rebuild:kv` run was made against hosted/real KV.
 - **Not built yet:** site content/uploads, deploys, custom domains, billing/payments
   (Phase 11), R2 buckets, a staging Cloudflare KV namespace/routes, hosted Supabase
-  project/Edge Function deployment and dashboard invocation of the route sync endpoint.
+  project/Edge Function deployment and dashboard invocation of the route sync endpoint,
+  and the full staging serving e2e (`sync-site-route` deploy + Phase 5 R2 serving).
   **No demo data, charts, counters or success messages** — nothing is faked.
 - A full local Supabase stack (Docker) is required for database work **and for
   `pnpm test:e2e`**; see [Supabase local development](#supabase-local-development).
@@ -121,29 +138,30 @@ instead of showing a blank page.
 
 ## Scripts
 
-| Script                        | What it does                                                     |
-| ----------------------------- | ---------------------------------------------------------------- |
-| `pnpm dev`                    | Vite dev server on port 5173 (strict port)                       |
-| `pnpm build`                  | Production build to `dist/` (`typecheck` is separate)            |
-| `pnpm preview`                | Serve the production build locally                               |
-| `pnpm typecheck`              | `tsc --noEmit` over app, tests and tooling configs               |
-| `pnpm lint`                   | ESLint with `--max-warnings 0`                                   |
-| `pnpm format`                 | Prettier write                                                   |
-| `pnpm format:check`           | Prettier check (used by CI)                                      |
-| `pnpm test`                   | Vitest unit/integration tests (jsdom + Testing Library)          |
-| `pnpm test:e2e`               | Playwright browser tests (starts its own dev server)             |
-| `pnpm supabase:start`         | Start the local Supabase stack (Docker)                          |
-| `pnpm supabase:stop`          | Stop the local stack                                             |
-| `pnpm supabase:status`        | Show local URLs and keys                                         |
-| `pnpm supabase:reset`         | Re-apply all migrations to a clean local database                |
-| `pnpm supabase:types`         | Regenerate `src/types/database.ts` and format it                 |
-| `pnpm verify:rls`             | Prove profile RLS isolation against the running local stack      |
-| `pnpm verify:tenancy`         | Prove tenancy RLS + RBAC (orgs, members, invitations) against it |
-| `pnpm rebuild:kv`             | Dry-run KV route rebuild/repair from Postgres (no KV writes)     |
-| `pnpm rebuild:kv:apply`       | Apply the KV route rebuild plan (explicit approval gate)         |
-| `pnpm worker:dry-run`         | Bundle the Router Worker locally with Wrangler (no deploy)       |
-| `pnpm worker:dry-run:staging` | Bundle the staging Worker config locally (no deploy)             |
-| `pnpm check`                  | `typecheck` → `lint` → `format:check` → `test` → `build`         |
+| Script                        | What it does                                                   |
+| ----------------------------- | -------------------------------------------------------------- |
+| `pnpm dev`                    | Vite dev server on port 5173 (strict port)                     |
+| `pnpm build`                  | Production build to `dist/` (`typecheck` is separate)          |
+| `pnpm preview`                | Serve the production build locally                             |
+| `pnpm typecheck`              | `tsc --noEmit` over app, tests and tooling configs             |
+| `pnpm lint`                   | ESLint with `--max-warnings 0`                                 |
+| `pnpm format`                 | Prettier write                                                 |
+| `pnpm format:check`           | Prettier check (used by CI)                                    |
+| `pnpm test`                   | Vitest unit/integration tests (jsdom + Testing Library)        |
+| `pnpm test:e2e`               | Playwright browser tests (starts its own dev server)           |
+| `pnpm supabase:start`         | Start the local Supabase stack (Docker)                        |
+| `pnpm supabase:stop`          | Stop the local stack                                           |
+| `pnpm supabase:status`        | Show local URLs and keys                                       |
+| `pnpm supabase:reset`         | Re-apply all migrations to a clean local database              |
+| `pnpm supabase:types`         | Regenerate `src/types/database.ts` and format it               |
+| `pnpm verify:rls`             | Prove profile RLS isolation against the running local stack    |
+| `pnpm verify:tenancy`         | Prove tenancy RLS + RBAC, plans, sites, audit and concurrency  |
+| `pnpm rebuild:kv`             | Dry-run KV route rebuild/repair from Postgres (no KV writes)   |
+| `pnpm rebuild:kv:apply`       | Apply the KV route rebuild plan (explicit approval gate)       |
+| `pnpm check:kv`               | Read-only KV route drift check vs Postgres (0 clean / 1 drift) |
+| `pnpm worker:dry-run`         | Bundle the Router Worker locally with Wrangler (no deploy)     |
+| `pnpm worker:dry-run:staging` | Bundle the staging Worker config locally (no deploy)           |
+| `pnpm check`                  | `typecheck` → `lint` → `format:check` → `test` → `build`       |
 
 `pnpm test:e2e` needs browsers once: `pnpm exec playwright install chromium`.
 `pnpm verify:rls` is **not** part of `pnpm check` because it requires Docker and a running
@@ -487,8 +505,9 @@ dry-run. Step 3.2b deploys the Worker to the `livocal.tech` zone with the
 `*.livocal.tech/*` route and creates the `SITES` KV namespace. Step 3.3 adds the protected
 release/rollback workflow, staging environment separation, version capture and smoke
 script. Step 4.3 adds the server-side `sync-site-route` Edge Function and the KV rebuild
-CLI/runbook. Tests and CI never make a real Cloudflare API request; deployment and KV
-`--apply` are manual, approved steps.
+CLI/runbook. Step 4.4A adds the read-only KV drift check (`pnpm check:kv`) and the
+concurrent plan-limit proof. Tests and CI never make a real Cloudflare API request;
+deployment, hosted reads and KV `--apply` are manual, approved steps.
 
 **Server-side credentials** — these are read by Edge Functions / Workers through
 `process.env`, validated with Zod in `supabase/functions/_shared/env.ts`, and must **never**
@@ -510,15 +529,16 @@ placeholders marked "SERVER-SIDE ONLY"; never commit real values. Validation err
 the failing variable and rule, never the value.
 
 `DASHBOARD_URL` (origin only) is the CORS allow-list for `sync-site-route`; empty or
-invalid rejects browser cross-origin calls. The operator rebuild CLI additionally reads
-`SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` from the server-side environment (never
-`VITE_`, never in the Edge Function, never in browser code or CI). See
-[docs/RUNBOOKS.md](docs/RUNBOOKS.md).
+invalid rejects browser cross-origin calls. The operator rebuild and drift-check CLIs
+additionally read `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` from the server-side
+environment (never `VITE_`, never in the Edge Function, never in browser code or CI).
+See [docs/RUNBOOKS.md](docs/RUNBOOKS.md).
 
 **Cloudflare API client** — `supabase/functions/_shared/cloudflare/client.ts`
 (framework-agnostic, no Supabase imports, reusable from Workers later) takes the validated
 config and exposes DNS/zone methods (`verifyToken`, `getZone`, `listDnsRecords`,
 `createDnsRecord`, `updateDnsRecord`, `deleteDnsRecord`) plus KV methods `putKvValue`,
+`getKvValue` (read-only raw value; 404 → `null`, errors throw with the token redacted),
 `deleteKvValue` and paginated `listKvKeys` (cursor loop with repeated-cursor/page-cap
 fail-closed checks, names only). It calls `https://api.cloudflare.com/client/v4`, sends
 `Authorization: Bearer <token>`, parses Cloudflare's `{ success, errors, messages, result }`
@@ -544,16 +564,31 @@ organization ids or Cloudflare details. Local Edge Runtime is disabled in
 deployed or invoked from the dashboard yet** (pending staging/Step 4.4).
 
 **KV rebuild CLI (`scripts/rebuild-site-routes.mjs`)** — operator-only repair tool built
-on the shared planner/applier. It reads every `sites` row and every `subdomains` row from
-Postgres via the server-side service-role key, lists existing `site:` keys (paginated) in
-the configured namespace, validates row shapes, site/organization integrity and the
-configured root domain, then plans a `put` for every published site + active subdomain and
-a `delete` for every other `site:` key. Keys outside the `site:` prefix are never touched.
-`pnpm rebuild:kv` is the default dry-run (reads only, no KV writes); `pnpm rebuild:kv:apply`
+on the shared planner/applier and the shared snapshot loader
+(`supabase/functions/_shared/cloudflare/site-route-snapshot.ts`, also used by the drift
+check). It reads every `sites` row and every `subdomains` row from Postgres via the
+server-side service-role key, lists existing `site:` keys (paginated) in the configured
+namespace, validates row shapes, site/organization integrity and the configured root
+domain, then plans a `put` for every published site + active subdomain and a `delete` for
+every other `site:` key. Keys outside the `site:` prefix are never touched. `pnpm
+rebuild:kv` is the default dry-run (reads only, no KV writes); `pnpm rebuild:kv:apply`
 requires explicit approval of the target account/namespace. Applying is idempotent and
 safe to re-run after a partial failure. Output shows only mode, counts and key names — no
 values, tokens or keys. Full procedure and rollback in
 [docs/RUNBOOKS.md](docs/RUNBOOKS.md).
+
+**KV drift check CLI (`scripts/check-site-routes.mjs` / `pnpm check:kv`)** — read-only
+reconciliation check for the `SITES` namespace. It loads the Postgres snapshot (same
+shared loader/service-role env as the rebuild CLI), lists existing `site:` key names,
+reads active route values with `getKvValue` and compares them with the values rebuilt from
+Postgres using `site-route-reconcile.ts` (`checkSiteRoutes`). It reports missing KV
+routes (orphan DB rows), mismatched KV values and orphan KV keys; exit code `0` means no
+drift, `1` means drift or check failure. It **never writes KV, calls DNS or prints KV
+values, tokens, service-role keys or response bodies** — output is mode, counts and
+`site:` key names only. Hosted target reads require explicit human approval of the exact
+target (production databases are never accessed or modified), and remediation is the
+existing `pnpm rebuild:kv` dry-run → approved `pnpm rebuild:kv:apply` flow. Full
+procedure in [docs/RUNBOOKS.md](docs/RUNBOOKS.md) §1.
 
 **Worker release pipeline (`.github/workflows/worker-release.yml`)** — releases are
 manual (`workflow_dispatch` choosing `worker-staging` or `worker-production`) or triggered
@@ -725,7 +760,8 @@ merging" and select the `ci` check.
 - `platform_admins` has no RLS policies and no privileges for `anon`/`authenticated`;
   never query it from the browser.
 - Tenant schema, RBAC, organization/team UI, sites/subdomains, plan-limit enforcement,
-  the Router Worker and the server-side KV route sync/rebuild path are BUILT (Steps
-  2.1-2.4, 3.1-3.2b and 4.1-4.3). Site content, uploads, deployments, custom domains, R2
-  storage, hosted deployment and billing are PLANNED for later phases; dashboard
-  invocation of route sync is pending staging integration.
+  the Router Worker, the server-side KV route sync/rebuild path and the read-only KV
+  drift check are BUILT (Steps 2.1-2.4, 3.1-3.2b, 4.1-4.3 and 4.4A). Site content,
+  uploads, deployments, custom domains, R2 storage, hosted deployment and billing are
+  PLANNED for later phases; dashboard invocation of route sync and the full staging
+  serving e2e are pending staging integration.

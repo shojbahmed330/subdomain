@@ -2,6 +2,7 @@ node_modules
 dist
 dist-worker
 .wrangler
+.superpowers
 coverage
 playwright-report
 test-results

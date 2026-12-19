@@ -55,7 +55,9 @@ API: list keys, then (only with `--apply`) put/delete values. There are no DNS c
   `pnpm exec supabase status -o env` into `.env.local` without echoing it.
 - Hosted targets: the hosted Supabase project, hosted database time window, Cloudflare
   account and KV namespace require explicit human approval before a dry run (reads) or
-  apply (writes). Production databases are off-limits without approval.
+  apply (writes). Production databases are never accessed or modified; only non-production
+  hosted targets may be read (dry run/check) or written (apply) with explicit human
+  approval.
 
 ### Procedure
 
@@ -88,7 +90,9 @@ API: list keys, then (only with `--apply`) put/delete values. There are no DNS c
    deletes before applying; unexpected deletes mean the snapshot or target is wrong.
 
 3. **Approval gate.** Obtain explicit approval for `--apply` against the confirmed
-   account, namespace and Supabase target. Never apply to production without approval.
+   account, namespace and non-production Supabase target. Production databases are never
+   accessed or modified; only non-production hosted targets may be read (dry run/check) or
+   written (apply) with explicit human approval.
 
 4. **Apply:**
 
@@ -148,7 +152,8 @@ bodies.
   never values or secrets).
 - **Approval:** reading a hosted Supabase project or hosted Cloudflare KV namespace
   requires explicit human approval of the exact target, just like the rebuild dry run.
-  Production databases are off-limits without approval.
+  Production databases are never accessed or modified; only non-production hosted targets
+  may be read (dry run/check) or written (apply) with explicit human approval.
 - **Remediation:** resolve drift only through the existing flow above — review the
   `pnpm rebuild:kv` dry-run plan, obtain approval for the exact target, run
   `pnpm rebuild:kv:apply`, then re-run `pnpm check:kv` to confirm no drift remains.

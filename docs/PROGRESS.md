@@ -954,11 +954,117 @@ Known gaps / next:
   integration (Step 4.4).
 - R2 artefact serving is Phase 5.
 
+## Step 4.4 — Serving integration and limit audit (partial: local proof + reconciliation done; staging e2e pending)
+
+**Status: Step 4.4A local work is complete and verified locally. Step 4.4 overall is
+PARTIAL — the full staging serving e2e (create org/site/subdomain → publish fixture →
+request hostname → correct content; switch tenant → no leakage) is NOT RUN and remains
+gated on approved hosted staging/`sync-site-route` deployment and Phase 5 R2 content
+serving. No production or hosted resource was touched and no live `pnpm check:kv` /
+`pnpm rebuild:kv` was run against real KV.**
+
+Shipped (Step 4.4A):
+
+- [x] **Task 1 — concurrent plan-limit proof (`cb01e3b`):**
+      `scripts/verify-tenancy-rls.mjs` adds three checks (133 → 136): two concurrent
+      `sites` inserts in one fresh free-plan organization yield exactly one success and
+      one `Plan limit reached for websites` rejection; two concurrent `subdomains` inserts
+      behave the same for `subdomains`; concurrent site inserts into two different
+      organizations both succeed (the advisory lock is per organization). No migration was
+      needed — the existing `enforce_site_plan_limit` / `enforce_subdomain_plan_limit`
+      triggers already take the per-organization advisory lock.
+- [x] **Task 2 — read-only `CloudflareClient.getKvValue` (`42a0f03`):**
+      `getKvValue(namespaceId, key)` performs `GET .../values/{key}`: HTTP 200 returns raw
+      value text (empty string is a valid value), 404 returns `null`, other API errors and
+      timeouts/network failures throw typed errors with the token redacted, and blank
+      namespace/empty key are rejected before any request. 7 new mocked tests in
+      `tests/unit/cloudflare/client.test.ts` (24 tests in that file). No value or token is
+      logged.
+- [x] **Task 3 — shared operator snapshot loader (`f3a35e7`):**
+      `supabase/functions/_shared/cloudflare/site-route-snapshot.ts` exports
+      `readSupabaseOperatorConfig` and `loadSiteRouteSnapshot` (keyset pagination, row
+      shape validation, static errors, 10 s timeout, service-role env from the server-side
+      git-ignored env). `scripts/rebuild-site-routes.mjs` now uses the shared loader with
+      unchanged CLI output/behaviour. 21 new mocked tests; no network calls.
+- [x] **Task 4 — read-only reconciliation module (`74666cc`):**
+      `supabase/functions/_shared/cloudflare/site-route-reconcile.ts` exports
+      `checkSiteRoutes`, which reuses `planSiteRouteRebuild` and reports `activeRoutes`,
+      `missingKeys`, `mismatchedKeys`, `orphanKeys`, `checkedValues` and `drift`. It reads
+      only desired active route keys, ignores keys outside the `site:` prefix, and returns
+      key names/counts only — never KV values. 9 new mocked tests.
+- [x] **Task 5 — read-only drift check CLI + runbook (`c12006e`):**
+      `scripts/check-site-routes.mjs` + `pnpm check:kv` loads the Postgres snapshot, lists
+      existing `site:` key names, compares active route values via `getKvValue`, and prints
+      `Mode: check`, active routes, missing (orphan DB rows), mismatched values, orphan
+      keys and one line per finding using key names only. Exit code `0` when clean
+      (`No route drift detected.`), `1` on drift or failure; never writes KV, calls DNS
+      or prints values/tokens/service-role key/response bodies. `docs/RUNBOOKS.md` §1 adds
+      the "Drift / orphan check" subsection (read-only nature, required env, finding
+      meanings, exit codes, hosted read approval, remediation via `pnpm rebuild:kv` dry
+      run → approved `apply`). `scripts/rebuild-site-routes.mjs` and the new CLI share the
+      snapshot loader.
+- [x] **Housekeeping and docs:** `.superpowers` (git-ignored SDD scratch) added to
+      `.prettierignore` so `format:check` stays stable; `docs/RUNBOOKS.md` §1 wording
+      strengthened — production databases are never accessed or modified, only
+      non-production hosted targets may be read (dry run/check) or written (apply) with
+      explicit human approval. `README`, `AGENTS`, `docs/ARCHITECTURE`, `docs/REPORT`,
+      `docs/ROADMAP` and the remaining-roadmap plan checkboxes updated; plan-limit
+      concurrency rule recorded in `AGENTS.md`.
+
+Verification evidence (local Supabase stack running; final runs recorded in the Step 4.4A
+completion report):
+
+- `pnpm check` — typecheck, lint (`--max-warnings 0`), Prettier (`format:check`), Vitest
+  **36 files / 436 tests**, build succeeded
+- `pnpm test:e2e` — **27 Playwright tests** passed, 0 skipped
+- `pnpm verify:rls` — **13/13** profile RLS checks passed
+- `pnpm verify:tenancy` — **136/136** tenancy checks passed (133 existing + 3 concurrency)
+- `pnpm worker:dry-run` — exit 0 (Worker unchanged); `pnpm worker:dry-run:staging` — exit
+  0 (expected Wrangler staging binding warning)
+- `node scripts/check-site-routes.mjs --help` — exit 0, usage text; live `pnpm check:kv`
+  deliberately **NOT RUN** (hosted reads need approval; unit coverage is mocked)
+
+Design notes:
+
+- **Read-only by construction:** the drift check only lists keys and calls `getKvValue`
+  (GET); it never calls put/delete or DNS. The reconcile module reuses the rebuild
+  planner, so drift classification shares the same validation and canonical serialization
+  as the repair path and keys outside `site:` are never read or deleted.
+- **One snapshot loader for both CLIs:** env validation, keyset pagination, timeouts and
+  static error messages live in `site-route-snapshot.ts`, so `rebuild:kv` and `check:kv`
+  cannot drift in how they read Postgres or handle errors.
+- **Concurrency proof against real local Postgres:** same-organization concurrent inserts
+  serialize on the advisory lock (one success, one limit rejection); different
+  organizations are independent and both succeed.
+- **No secrets in output:** all new modules and the CLI print static errors and key
+  names/counts only; tests assert the service-role key, KV values and response bodies never
+  appear in errors/output.
+- **Prettier ignores `.superpowers`:** the SDD scratch directory is git-ignored via its own
+  nested `.gitignore`; adding `.superpowers` to `.prettierignore` keeps repo-wide
+  `format:check` from scanning untracked scratch files.
+
+Known gaps / next (gated):
+
+- **Full staging serving e2e NOT RUN:** create org/site/subdomain → publish fixture →
+  request hostname → correct content; switch tenant → no leakage. Requires Step 4.4B
+  approvals (hosted Supabase staging project, staging Cloudflare KV namespace/route,
+  GitHub Environments, deploy `sync-site-route` and wire dashboard invocation with
+  idempotent retry on `502`/`503`) and Phase 5 R2 content serving before real content can
+  be served.
+- **Live reconciliation evidence pending:** run `pnpm rebuild:kv` dry-run and
+  `pnpm check:kv` against staging (non-production; explicit approval of exact target) and
+  document the evidence after staging is provisioned. Live KV stays empty until an approved
+  `pnpm rebuild:kv:apply` or staging wiring. Production databases are never accessed or
+  modified.
+
 ## Next steps (planned)
 
-- **Step 4.4 — Serving integration and limit audit**: deploy/wire `sync-site-route` in
-  staging (hosted deployment approval), full create → publish → serve → disable flow,
-  concurrency proof for plan limits, reconciliation checks, docs.
+- **Step 4.4 — Serving integration and limit audit (partial — local done, staging gated):**
+  local concurrency proof (136 tenancy checks) and read-only reconciliation check/runbook
+  (`pnpm check:kv`) are done. Remaining, approval-gated: host staging (Supabase project,
+  Cloudflare staging KV namespace/route, GitHub Environments), deploy `sync-site-route`
+  and wire the dashboard with idempotent retry, then after Phase 5 R2 serving run the full
+  create → publish → serve → disable staging e2e and record live reconciliation evidence.
 - **Phase 5+**: content ingestion/R2, build plane, deployments, custom domains, dashboard
   completion, hardening, billing (Phase 11) and launch.
 - **Approval-gated operations**: create the staging KV namespace/staging route, configure
