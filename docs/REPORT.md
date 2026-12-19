@@ -1,9 +1,9 @@
 # Project Report — Subdomain (livocal.tech)
 
-**Date:** 2026-12-15 (updated 2026-12-19)
+**Date:** 2026-12-15 (updated 2026-12-20)
 **Repository:** `https://github.com/shojbahmed330/subdomain` (branch `main`)
-**Latest commit at time of writing:** the Step 3.2b deploy commit — _feat(worker): deploy router to livocal.tech with kv route lookup_ (see `git log -1`)
-**CI status on that commit:** verified green (see commit history / CI run recorded in the Step 3.2b completion report)
+**Latest feature commit:** `44d4169` — _feat(kv): add server-side site route sync, KV client methods and rebuild cli_ (see git log)
+**CI status on that commit:** verified green — CI run `50525708640` (docs-only follow-up records it)
 
 This document is the consolidated record of everything built so far: Phase 1
 (Foundation, Steps 1.1–1.4), Phase 2 (Tenancy, Steps 2.1–2.4) and Phase 3/4
@@ -786,7 +786,9 @@ cache entries; mutations invalidate the affected org queries and refresh organiz
   `pnpm verify:tenancy`; failure artifact upload; always stop Supabase; no secrets; safe
   for fork PRs.
 - **CI runs successfully verified:** `49364110778`, `49364707418`, `49378841980`,
-  `49388269880`, `49396899960` — all conclusion **success** on their respective commits.
+  `49388269880`, `49396899960`, `50515883525`, `50518703330`, `50525708640` — all
+  conclusion **success** on their respective commits (`50515883525` domain rename,
+  `50518703330` Step 3.2b, `50525708640` Step 4.3b).
 
 ---
 
@@ -814,7 +816,7 @@ cache entries; mutations invalidate the affected org queries and refresh organiz
 | `5cc0401`          | 2026-12-19 | chore(security): ignore local wrangler dev secrets                                        |
 | `381dd56`          | 2026-12-19 | chore(domain): use livocal.tech as the customer-site root domain                          |
 | _Step 3.2b commit_ | 2026-12-19 | feat(worker): deploy router to livocal.tech with kv route lookup                          |
-| _Step 4.3b commit_ | 2026-12-20 | feat(kv): add server-side site route sync, KV client methods and rebuild cli              |
+| `44d4169`          | 2026-12-20 | feat(kv): add server-side site route sync, KV client methods and rebuild cli              |
 
 ---
 
