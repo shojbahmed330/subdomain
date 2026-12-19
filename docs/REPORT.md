@@ -2,13 +2,14 @@
 
 **Date:** 2026-12-15 (updated 2026-12-20)
 **Repository:** `https://github.com/shojbahmed330/subdomain` (branch `main`)
-**Latest feature commit:** `44d4169` — _feat(kv): add server-side site route sync, KV client methods and rebuild cli_ (see git log)
-**CI status on that commit:** verified green — CI run `50525708640` (docs-only follow-up records it)
+**Latest feature commit:** `8a11e79` — _ci(worker): add protected worker release pipeline with staging separation and rollback_ (see git log)
+**CI status on that commit:** verified green — CI run `50532388702` (a transient runner port-54422 conflict on the first attempt failed `supabase start`; the rerun passed all steps)
 
 This document is the consolidated record of everything built so far: Phase 1
 (Foundation, Steps 1.1–1.4), Phase 2 (Tenancy, Steps 2.1–2.4) and Phase 3/4
-(Cloudflare Router Worker deployed on `livocal.tech` with the `SITES` KV binding,
-sites/subdomains and the KV route contract, Steps 3.1–3.2b and 4.1–4.3). For forward-looking
+(Cloudflare Router Worker deployed on `livocal.tech` with the `SITES` KV binding and the
+protected release/rollback pipeline, sites/subdomains and the KV route contract, Steps
+3.1–3.3 and 4.1–4.3). For forward-looking
 plans see [ARCHITECTURE.md](ARCHITECTURE.md); for per-step notes see
 [PROGRESS.md](PROGRESS.md); for working rules see [AGENTS.md](../AGENTS.md).
 
@@ -855,9 +856,12 @@ cache entries; mutations invalidate the affected org queries and refresh organiz
   `.github/workflows/worker-release.yml` is separate (manual/tag-only, protected
   environments, smoke + rollback; no pull-request trigger).
 - **CI runs successfully verified:** `49364110778`, `49364707418`, `49378841980`,
-  `49388269880`, `49396899960`, `50515883525`, `50518703330`, `50525708640` — all
-  conclusion **success** on their respective commits (`50515883525` domain rename,
-  `50518703330` Step 3.2b, `50525708640` Step 4.3b).
+  `49388269880`, `49396899960`, `50515883525`, `50518703330`, `50525708640`,
+  `50526089940`, `50532388702` — all conclusion **success** on their respective commits
+  (`50515883525` domain rename, `50518703330` Step 3.2b, `50525708640` Step 4.3b,
+  `50526089940` Step 4.3b docs follow-up, `50532388702` Step 3.3; the first attempt of
+  `50532388702` hit a transient GitHub runner port 54422 conflict during `supabase start`,
+  and its rerun passed all steps).
 
 ---
 
@@ -886,7 +890,7 @@ cache entries; mutations invalidate the affected org queries and refresh organiz
 | `381dd56`          | 2026-12-19 | chore(domain): use livocal.tech as the customer-site root domain                          |
 | _Step 3.2b commit_ | 2026-12-19 | feat(worker): deploy router to livocal.tech with kv route lookup                          |
 | `44d4169`          | 2026-12-20 | feat(kv): add server-side site route sync, KV client methods and rebuild cli              |
-| _Step 3.3 commit_  | 2026-12-20 | ci(worker): add protected worker release pipeline with staging separation and rollback    |
+| `8a11e79`          | 2026-12-20 | ci(worker): add protected worker release pipeline with staging separation and rollback    |
 
 ---
 
