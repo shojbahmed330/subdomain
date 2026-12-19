@@ -16,7 +16,7 @@
 - Node `24.15.0`, pnpm `12.27.0`; do not change pins without approval.
 - No payment/Stripe/bKash/Nagad code until Phase 11 and an explicit provider/pricing decision.
 - Cloudflare credentials are server-side only: never `VITE_`, never read by `src/`, never committed, never printed; `.env.example` keeps empty placeholders; local values only in git-ignored `.env.local`.
-- Tests and CI must never make real Cloudflare/Supabase-hosted API calls; mock `fetch`. Hosted Supabase projects, Cloudflare DNS/R2/KV/Worker resources, and production databases require explicit human approval of the exact target.
+- Tests and CI must never make real Cloudflare/Supabase-hosted API calls; mock `fetch`. Production databases are never accessed or modified. Reads (dry run/check) and writes (apply) against hosted targets — including non-production Supabase projects and Cloudflare accounts/KV namespaces — require explicit human approval of the exact target; production Cloudflare resources require explicit human approval.
 - Never weaken RLS, authorization, consent, audit controls or plan limits to make tests pass.
 - Every repo step ends with: `pnpm check`, `pnpm test:e2e`, `pnpm verify:rls`, `pnpm verify:tenancy` (local stack running), docs update, `git commit`, `git push origin main`, green CI run recorded.
 - Database changes: new additive migration + `pnpm supabase:types`; never edit an existing migration.
@@ -361,9 +361,9 @@ git commit -m "feat(ops): prove concurrent plan limits and add kv reconciliation
 git push origin main
 ```
 
-- [ ] **Step 4: Verify CI and record evidence**
+- [x] **Step 4: Verify CI and record evidence**
 
-Watch the `ci` workflow run to success (record run id + commit SHA; if a transient runner port conflict occurs, rerun failed job once and note it). Add a docs follow-up commit recording SHA/run id in `docs/REPORT.md` if needed and watch its CI run.
+Watch the `ci` workflow run to success (record run id + commit SHA; if a transient runner port conflict occurs, rerun failed job once and note it). Add a docs follow-up commit recording SHA/run id in `docs/REPORT.md` if needed and watch its CI run. Verified: CI run `50550227736` succeeded on `d492534`; recorded in `docs/REPORT.md`.
 
 **Step 4.4A acceptance mapping**
 

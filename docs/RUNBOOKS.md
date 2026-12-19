@@ -50,14 +50,17 @@ API: list keys, then (only with `--apply`) put/delete values. There are no DNS c
   - `CLOUDFLARE_SITES_KV_NAMESPACE_ID` — must match the `SITES` binding in `wrangler.toml`
     (`26478f2dbf904bc0ab15cd358b68e206`).
   - `SUPABASE_URL` — control-plane project URL (local stack: `http://127.0.0.1:54421`).
-  - `SUPABASE_SERVICE_ROLE_KEY` — service-role key used **only** by this operator script.
+  - `SUPABASE_SERVICE_ROLE_KEY` — service-role key used **only** by the operator-only
+    rebuild and drift-check CLIs (`scripts/rebuild-site-routes.mjs`,
+    `scripts/check-site-routes.mjs`).
 - Local stack only: `pnpm supabase:start`, then read the local URL/service-role key from
   `pnpm exec supabase status -o env` into `.env.local` without echoing it.
-- Hosted targets: the hosted Supabase project, hosted database time window, Cloudflare
-  account and KV namespace require explicit human approval before a dry run (reads) or
-  apply (writes). Production databases are never accessed or modified; only non-production
-  hosted targets may be read (dry run/check) or written (apply) with explicit human
-  approval.
+- Hosted targets: identify the hosted Supabase project, hosted database time window,
+  Cloudflare account and KV namespace before approval. Production databases are never
+  accessed or modified. Reads (dry run/check) and writes (apply) against hosted targets —
+  including non-production Supabase projects and Cloudflare accounts/KV namespaces —
+  require explicit human approval of the exact target; production Cloudflare resources
+  require explicit human approval.
 
 ### Procedure
 
@@ -90,9 +93,11 @@ API: list keys, then (only with `--apply`) put/delete values. There are no DNS c
    deletes before applying; unexpected deletes mean the snapshot or target is wrong.
 
 3. **Approval gate.** Obtain explicit approval for `--apply` against the confirmed
-   account, namespace and non-production Supabase target. Production databases are never
-   accessed or modified; only non-production hosted targets may be read (dry run/check) or
-   written (apply) with explicit human approval.
+   account, namespace and Supabase target. Production databases are never accessed or
+   modified. Reads (dry run/check) and writes (apply) against hosted targets — including
+   non-production Supabase projects and Cloudflare accounts/KV namespaces — require
+   explicit human approval of the exact target; production Cloudflare resources require
+   explicit human approval.
 
 4. **Apply:**
 
@@ -152,8 +157,10 @@ bodies.
   never values or secrets).
 - **Approval:** reading a hosted Supabase project or hosted Cloudflare KV namespace
   requires explicit human approval of the exact target, just like the rebuild dry run.
-  Production databases are never accessed or modified; only non-production hosted targets
-  may be read (dry run/check) or written (apply) with explicit human approval.
+  Production databases are never accessed or modified. Reads (dry run/check) and writes
+  (apply) against hosted targets — including non-production Supabase projects and
+  Cloudflare accounts/KV namespaces — require explicit human approval of the exact target;
+  production Cloudflare resources require explicit human approval.
 - **Remediation:** resolve drift only through the existing flow above — review the
   `pnpm rebuild:kv` dry-run plan, obtain approval for the exact target, run
   `pnpm rebuild:kv:apply`, then re-run `pnpm check:kv` to confirm no drift remains.

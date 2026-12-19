@@ -459,8 +459,10 @@ No production or hosted resource was touched.
 - [x] Reconciliation documented: `docs/RUNBOOKS.md` §1 "Drift / orphan check" (read-only
       nature, required env, finding meanings, exit codes, hosted read approval, remediation
       via the existing dry-run → approved `apply` flow); `AGENTS.md` rules updated
-      (production databases never accessed or modified; only non-production hosted targets
-      may be read/apply with explicit approval).
+      (production databases are never accessed or modified. Reads (dry run/check) and
+      writes (apply) against hosted targets — including non-production Supabase projects
+      and Cloudflare accounts/KV namespaces — require explicit human approval of the exact
+      target; production Cloudflare resources require explicit human approval).
 - [x] Docs and housekeeping updated (`README`, `AGENTS`, `ARCHITECTURE`, `PROGRESS`,
       `REPORT`, this roadmap, plan checkboxes; `.superpowers` in `.prettierignore`).
 - [x] No production or hosted resource touched: all tests local/mocked; live `check:kv` /
@@ -474,7 +476,7 @@ No production or hosted resource was touched.
       Environments, deploy `sync-site-route` + wire dashboard invocation with idempotent
       retry on `502`/`503`) and Phase 5 R2 content serving.
 - [ ] Run `pnpm rebuild:kv` dry-run + `pnpm check:kv` against staging after provisioning and
-      document reconciliation evidence (non-production target, explicit approval).
+      document reconciliation evidence (explicit approval of the exact staging target).
 
 **Acceptance**
 

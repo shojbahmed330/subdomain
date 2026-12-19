@@ -724,7 +724,7 @@ merging" and select the `ci` check.
 - [Roadmap](docs/ROADMAP.md) — completed work, remaining phases, step-by-step plan and gates
 - [Progress log](docs/PROGRESS.md) — what each step shipped and what is next
 - [Full project report](docs/REPORT.md) — consolidated record of all completed steps, decisions and evidence
-- [Runbooks](docs/RUNBOOKS.md) — Worker release/rollback, KV route rebuild/repair and `sync-site-route` procedures
+- [Runbooks](docs/RUNBOOKS.md) — Worker release/rollback, KV route rebuild/repair, drift check and `sync-site-route` procedures
 
 ## Security notes
 
@@ -735,9 +735,10 @@ merging" and select the `ci` check.
   are server-side only. They live in `process.env` for Edge Functions/Workers, never in
   `VITE_` variables or `src/`, and are never committed (`.env.example` has empty
   placeholders only). The `sync-site-route` Edge Function uses the anon key plus the
-  caller's token, never `service_role`. The operator-only KV rebuild CLI reads
-  `SUPABASE_SERVICE_ROLE_KEY` server-side from the git-ignored env file and never prints,
-  logs or commits it. Worker releases use a protected GitHub Environment secret
+  caller's token, never `service_role`. The operator-only KV rebuild and drift-check CLIs
+  (`scripts/rebuild-site-routes.mjs`, `scripts/check-site-routes.mjs`) read
+  `SUPABASE_SERVICE_ROLE_KEY` server-side from the git-ignored env file and never print,
+  log or commit it. Worker releases use a protected GitHub Environment secret
   (`CLOUDFLARE_API_TOKEN`) and variables (`CLOUDFLARE_ACCOUNT_ID`, `WORKER_SMOKE_URL`,
   `WORKER_SMOKE_ROOT_DOMAIN`); no token or account/zone id is stored in `wrangler.toml`,
   passed on a command line or printed in logs, and pull-request CI runs dry-run only with

@@ -17,8 +17,9 @@ project: there is no `supabase link` and no `db push` in this step.
   endpoint. Edge Runtime is disabled in `config.toml` locally; the function is tested with
   mocked fetch dependencies and is not deployed yet. Server-side secrets belong in the
   git-ignored `.env.local` / `supabase secrets set`; `src/` must never import this folder.
-  The operator-only KV rebuild CLI (`pnpm rebuild:kv`, dry-run by default) is the only
-  script that reads `SUPABASE_SERVICE_ROLE_KEY` (server-side, never printed).
+  The operator-only KV rebuild and drift-check CLIs (`pnpm rebuild:kv`, dry-run by
+  default, and read-only `pnpm check:kv`) are the only scripts that read
+  `SUPABASE_SERVICE_ROLE_KEY` (server-side, never printed).
 - Auth redirect URLs built by the app (`<VITE_DASHBOARD_URL>/auth/callback` and
   `…?next=/reset-password`) must stay allow-listed here for local development, and in
   _Authentication → URL Configuration_ for a hosted project.
@@ -42,7 +43,8 @@ Security rules:
   Edge Function use. The `service_role` key and `sb_secret_*` keys are rejected by
   `src/config/env.ts`; the Edge Function uses the anon key plus the caller's token (RLS +
   `is_org_admin`). The service-role key is read only by the server-side operator rebuild
-  script from the git-ignored environment and must never be committed or printed.
+  and drift-check scripts from the git-ignored environment and must never be committed or
+  printed.
 - Any new table must enable RLS in the same migration and come with a policy for every
   role that needs access. No `using (true)` policies.
 - Migrations must stay idempotent enough to replay on a local database

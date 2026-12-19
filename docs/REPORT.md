@@ -2,8 +2,8 @@
 
 **Date:** 2026-12-15 (updated 2026-12-20)
 **Repository:** `https://github.com/shojbahmed330/subdomain` (branch `main`)
-**Latest feature commit:** `8a11e79` — _ci(worker): add protected worker release pipeline with staging separation and rollback_ (see git log)
-**CI status on that commit:** verified green — CI run `50532388702` (a transient runner port-54422 conflict on the first attempt failed `supabase start`; the rerun passed all steps)
+**Latest feature commit:** `d492534` — _feat(ops): prove concurrent plan limits and add kv reconciliation check_ (see git log)
+**CI status on that commit:** verified green — CI run `50550227736`
 
 This document is the consolidated record of everything built so far: Phase 1
 (Foundation, Steps 1.1–1.4), Phase 2 (Tenancy, Steps 2.1–2.4) and Phase 3/4
@@ -51,12 +51,12 @@ forward-looking plans see [ARCHITECTURE.md](ARCHITECTURE.md); for per-step notes
 - `pnpm test:e2e` — **27 Playwright tests passed**, 0 skipped
 - `pnpm verify:rls` — **13/13** profile RLS checks passed
 - `pnpm verify:tenancy` — **136/136** tenancy RLS/RBAC/invitation/plan/site/audit checks
-  passed (133 existing + 3 Step 4.4A concurrency checks; includes 66 existing + 41 Step 2.4
-  - 26 Step 4.1)
+  passed (133 existing + 3 Step 4.4A concurrency checks; pre-4.4A breakdown:
+  66 existing + 41 Step 2.4 + 26 Step 4.1)
 - `node scripts/check-site-routes.mjs --help` — exit 0 (usage text); live `pnpm check:kv`
   deliberately **NOT RUN** (hosted reads require explicit approval; unit coverage mocked)
-- GitHub Actions `ci` job — previous recorded commit green (see header and §9); the CI run
-  for this ops/docs commit is recorded by the controller in the follow-up docs commit
+- GitHub Actions `ci` job — **success** on `d492534` (CI run `50550227736`; see header
+  and §9)
 
 ---
 
@@ -192,10 +192,10 @@ the rule (never the values).
   a git-ignored local env file for development. `DASHBOARD_URL` sets the exact CORS origin
   for `sync-site-route`; the operator-only KV rebuild and drift-check CLIs additionally
   read `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` from the server-side git-ignored env
-  (never printed or committed). Worker releases read `CLOUDFLARE_API_TOKEN` (protected GitHub Environment
-  secret) and `CLOUDFLARE_ACCOUNT_ID` / `WORKER_SMOKE_URL` / `WORKER_SMOKE_ROOT_DOMAIN`
-  (environment variables) at deploy time only; `wrangler.toml` contains no account/zone id
-  and no token. ESLint `no-restricted-imports` and
+  (never printed or committed). Worker releases read `CLOUDFLARE_API_TOKEN` (protected
+  GitHub Environment secret) and `CLOUDFLARE_ACCOUNT_ID` / `WORKER_SMOKE_URL` /
+  `WORKER_SMOKE_ROOT_DOMAIN` (environment variables) at deploy time only; `wrangler.toml`
+  contains no account/zone id and no token. ESLint `no-restricted-imports` and
   `tests/unit/cloudflare/import-boundary.test.ts` block `src/` from importing
   `supabase/functions/_shared/`.
 - Local Supabase runs on non-default ports (`54421` API, `54422` DB, `54424` Mailpit) to
@@ -721,12 +721,15 @@ Local work delivered:
   finding meanings, exit codes, hosted read approval, remediation through the existing
   dry-run → approved `apply` flow).
 - **Housekeeping/docs:** `.superpowers` added to `.prettierignore`; `docs/RUNBOOKS.md` §1
-  wording strengthened (production databases are never accessed or modified; only
-  non-production hosted targets may be read/apply with explicit human approval);
-  `README`, `AGENTS`, `ARCHITECTURE`, `PROGRESS`, `ROADMAP`, this report and the plan
-  checkboxes updated.
+  wording strengthened — production databases are never accessed or modified. Reads
+  (dry run/check) and writes (apply) against hosted targets — including non-production
+  Supabase projects and Cloudflare accounts/KV namespaces — require explicit human
+  approval of the exact target; production Cloudflare resources require explicit human
+  approval. `README`, `AGENTS`, `ARCHITECTURE`, `PROGRESS`, `ROADMAP`, this report and
+  the plan checkboxes updated.
 
-Verification (local Supabase stack; exact runs in the Step 4.4A completion report):
+Verification (local Supabase stack; results are recorded in the §1 verification snapshot
+and green CI run `50550227736`):
 `pnpm check` green with **36 files / 436 unit tests** (34 / 399 before), **27 Playwright**
 tests, **13/13** profile RLS, **136/136** tenancy checks (133 + 3 concurrency),
 `pnpm worker:dry-run` and `pnpm worker:dry-run:staging` exit 0,
@@ -735,7 +738,7 @@ tests, **13/13** profile RLS, **136/136** tenancy checks (133 + 3 concurrency),
 Not run / still pending: full staging e2e (create org/site/subdomain → publish fixture →
 request hostname → correct content; switch tenant → no leakage) and live staging
 reconciliation evidence (`pnpm rebuild:kv` dry-run + `pnpm check:kv` against an approved
-non-production target). Live KV stays empty until an approved apply or staging wiring.
+staging target). Live KV stays empty until an approved apply or staging wiring.
 
 ---
 
@@ -865,10 +868,12 @@ cache entries; mutations invalidate the affected org queries and refresh organiz
   `site-route-reconcile.ts`) only lists `site:` keys and reads active route values with
   `getKvValue` (GET); it never writes KV, calls DNS or prints KV values, tokens,
   service-role keys or response bodies — output is mode, counts and key names only, exit
-  `0` clean / `1` drift or error. Hosted reads require explicit human approval of the exact
-  target, and production databases are never accessed or modified (only non-production
-  hosted targets may be read/apply with explicit approval). `getKvValue` redacts the token
-  from errors and throws typed errors for API/transport failures.
+  `0` clean / `1` drift or error. Production databases are never accessed or modified.
+  Reads (dry run/check) and writes (apply) against hosted targets — including
+  non-production Supabase projects and Cloudflare accounts/KV namespaces — require explicit
+  human approval of the exact target; production Cloudflare resources require explicit
+  human approval. `getKvValue` redacts the token from errors and throws typed errors for
+  API/transport failures.
 - `sync-site-route` uses the public anon key plus the caller's access token only, so RLS
   scopes site/subdomain reads and `is_org_admin` enforces owner/admin RBAC. It rejects
   cross-site/organization rows and hostnames outside `CLOUDFLARE_SITES_ROOT_DOMAIN` before
@@ -937,11 +942,11 @@ cache entries; mutations invalidate the affected org queries and refresh organiz
   environments, smoke + rollback; no pull-request trigger).
 - **CI runs successfully verified:** `49364110778`, `49364707418`, `49378841980`,
   `49388269880`, `49396899960`, `50515883525`, `50518703330`, `50525708640`,
-  `50526089940`, `50532388702` — all conclusion **success** on their respective commits
-  (`50515883525` domain rename, `50518703330` Step 3.2b, `50525708640` Step 4.3b,
-  `50526089940` Step 4.3b docs follow-up, `50532388702` Step 3.3; the first attempt of
-  `50532388702` hit a transient GitHub runner port 54422 conflict during `supabase start`,
-  and its rerun passed all steps).
+  `50526089940`, `50532388702`, `50550227736` — all conclusion **success** on their
+  respective commits (`50515883525` domain rename, `50518703330` Step 3.2b,
+  `50525708640` Step 4.3b, `50526089940` Step 4.3b docs follow-up, `50532388702` Step 3.3,
+  `50550227736` Step 4.4A; the first attempt of `50532388702` hit a transient GitHub runner
+  port 54422 conflict during `supabase start`, and its rerun passed all steps).
 
 ---
 
@@ -971,6 +976,7 @@ cache entries; mutations invalidate the affected org queries and refresh organiz
 | _Step 3.2b commit_ | 2026-12-19 | feat(worker): deploy router to livocal.tech with kv route lookup                          |
 | `44d4169`          | 2026-12-20 | feat(kv): add server-side site route sync, KV client methods and rebuild cli              |
 | `8a11e79`          | 2026-12-20 | ci(worker): add protected worker release pipeline with staging separation and rollback    |
+| `d492534`          | 2026-12-20 | feat(ops): prove concurrent plan limits and add kv reconciliation check                   |
 
 ---
 
@@ -991,8 +997,8 @@ cache entries; mutations invalidate the affected org queries and refresh organiz
   read-only `pnpm check:kv` drift check with `docs/RUNBOOKS.md` are built and unit-tested.
   Not yet done: deploying the function to a hosted Supabase project, calling it from the
   dashboard after site/subdomain mutations, live end-to-end smoke, running an approved
-  `--apply` to seed live KV, and running `pnpm check:kv` against an approved non-production
-  hosted target. Until then live KV stays empty (unknown hosts → `404`).
+  `--apply` to seed live KV, and running `pnpm check:kv` against an approved staging
+  target. Until then live KV stays empty (unknown hosts → `404`).
 - **Step 4.4 staging serving e2e pending (gated):** concurrent plan-limit proof (3 new
   tenancy checks, 136 total) and the read-only reconciliation check/runbook are complete.
   Still not run: the full staging create org/site/subdomain → publish fixture → request
@@ -1000,8 +1006,10 @@ cache entries; mutations invalidate the affected org queries and refresh organiz
   reconciliation evidence. Blocked on approval-gated hosted Supabase staging, staging
   Cloudflare KV namespace/route, GitHub Environments, deploying/wiring `sync-site-route`
   (dashboard invocation with idempotent retry on `502`/`503`), and Phase 5 R2 content
-  serving. Hosted `pnpm check:kv`/`rebuild:kv` reads require explicit approval of the exact
-  non-production target; production databases are never accessed or modified.
+  serving. Production databases are never accessed or modified. Reads (dry run/check) and
+  writes (apply) against hosted targets — including non-production Supabase projects and
+  Cloudflare accounts/KV namespaces — require explicit human approval of the exact target;
+  production Cloudflare resources require explicit human approval.
 - **Operator-only service-role usage:** `scripts/rebuild-site-routes.mjs` and
   `scripts/check-site-routes.mjs` read `SUPABASE_SERVICE_ROLE_KEY` from the git-ignored
   server-side env to snapshot sites and subdomains (both use the shared

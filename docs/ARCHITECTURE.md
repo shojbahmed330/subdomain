@@ -665,7 +665,7 @@ API in code paths executed by tests or CI.
   - sites root domain: bare lowercase hostname (no protocol, port, path or trailing dot);
   - KV namespace id: non-empty id, no whitespace.
 - Step 4.3 additionally reads `DASHBOARD_URL` (CORS origin for `sync-site-route`) in the
-  function entry; the operator rebuild CLI reads `SUPABASE_URL` and
+  function entry; the operator rebuild and drift-check CLIs read `SUPABASE_URL` and
   `SUPABASE_SERVICE_ROLE_KEY` from the server-side git-ignored environment only. These are
   never `VITE_` variables and never read by `src/`.
 - These values are never `VITE_` variables and are never read by `src/config/env.ts` or

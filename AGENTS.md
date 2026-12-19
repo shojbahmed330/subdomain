@@ -153,18 +153,20 @@ Every completion report must include:
   scripts allowed to read `SUPABASE_SERVICE_ROLE_KEY` (from the server-side, git-ignored
   env; never printed, logged, committed or used in browser/Edge Function/CI/tests).
   `pnpm rebuild:kv` is the default read-only dry run; `pnpm rebuild:kv:apply` requires
-  explicit human approval of the exact non-production Supabase target, Cloudflare account
-  and KV namespace. The rebuild prints only mode, counts and `site:` key names; keys
+  explicit human approval of the exact target (Supabase project, Cloudflare account and
+  KV namespace). The rebuild prints only mode, counts and `site:` key names; keys
   outside the `site:` prefix are never modified; no per-subdomain DNS calls.
   `pnpm check:kv` (`scripts/check-site-routes.mjs`, using the shared
   `site-route-snapshot.ts` loader and `site-route-reconcile.ts`) is **read-only**: it
   lists `site:` key names and reads active route values only, never writes KV or calls
   DNS, exits `0` clean / `1` drift or error, and prints only mode, counts and key names —
   never KV values, tokens, service-role keys or response bodies. Hosted reads for
-  `check:kv` or `rebuild:kv` require explicit human approval of the exact target, just
-  like `--apply`; production databases are never accessed or modified — only
-  non-production hosted targets may be read (dry run/check) or written (apply) with
-  explicit human approval. See `docs/RUNBOOKS.md`.
+  `check:kv` or `rebuild:kv` follow the same approval gate as `--apply`: production
+  databases are never accessed or modified. Reads (dry run/check) and writes (apply)
+  against hosted targets — including non-production Supabase projects and Cloudflare
+  accounts/KV namespaces — require explicit human approval of the exact target;
+  production Cloudflare resources require explicit human approval. See
+  `docs/RUNBOOKS.md`.
 - Router Worker rules (Step 3.2+): the Worker accepts only one-level `<label>.<root>`
   hosts, rejects apex/nested/invalid/reserved/punycode labels, fails closed when
   `SITES_ROOT_DOMAIN` is missing/invalid, never echoes request hosts or secrets, and never

@@ -935,8 +935,8 @@ Design notes:
 
 - **No `service_role` in the Edge Function:** `sync-site-route` uses the public anon key
   plus the caller's access token, so RLS and `is_org_admin` are the authorization boundary.
-  Only the operator-only rebuild CLI reads `SUPABASE_SERVICE_ROLE_KEY` server-side from the
-  git-ignored env; it never prints it.
+  Only the operator-only rebuild and drift-check CLIs read `SUPABASE_SERVICE_ROLE_KEY`
+  server-side from the git-ignored env; they never print it.
 - **Fail closed before writing:** both the sync path and the planner validate row shapes,
   site/organization integrity and that every hostname is one level under
   `CLOUDFLARE_SITES_ROOT_DOMAIN`; any mismatch aborts before the first KV call. Keys
@@ -1005,14 +1005,16 @@ Shipped (Step 4.4A):
       snapshot loader.
 - [x] **Housekeeping and docs:** `.superpowers` (git-ignored SDD scratch) added to
       `.prettierignore` so `format:check` stays stable; `docs/RUNBOOKS.md` §1 wording
-      strengthened — production databases are never accessed or modified, only
-      non-production hosted targets may be read (dry run/check) or written (apply) with
-      explicit human approval. `README`, `AGENTS`, `docs/ARCHITECTURE`, `docs/REPORT`,
-      `docs/ROADMAP` and the remaining-roadmap plan checkboxes updated; plan-limit
-      concurrency rule recorded in `AGENTS.md`.
+      strengthened — production databases are never accessed or modified. Reads (dry
+      run/check) and writes (apply) against hosted targets — including non-production
+      Supabase projects and Cloudflare accounts/KV namespaces — require explicit human
+      approval of the exact target; production Cloudflare resources require explicit human
+      approval. `README`, `AGENTS`, `docs/ARCHITECTURE`, `docs/REPORT`, `docs/ROADMAP`
+      and the remaining-roadmap plan checkboxes updated; plan-limit concurrency rule
+      recorded in `AGENTS.md`.
 
-Verification evidence (local Supabase stack running; final runs recorded in the Step 4.4A
-completion report):
+Verification evidence (local Supabase stack running; final local results are recorded in
+the `docs/REPORT.md` verification snapshot and green CI run `50550227736`):
 
 - `pnpm check` — typecheck, lint (`--max-warnings 0`), Prettier (`format:check`), Vitest
   **36 files / 436 tests**, build succeeded
