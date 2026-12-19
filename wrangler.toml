@@ -26,3 +26,17 @@ zone_name = "livocal.tech"
 [[kv_namespaces]]
 binding = "SITES"
 id = "26478f2dbf904bc0ab15cd358b68e206"
+
+# Staging environment (Step 3.3). A separate Worker reachable only on
+# workers.dev; `routes = []` explicitly overrides Wrangler's inherited
+# top-level `routes`, so a staging deploy can never take traffic on
+# livocal.tech. Creating the staging KV namespace is gated on approval: once
+# it exists, add it as [[env.staging.kv_namespaces]] with binding "SITES" and
+# a distinct namespace id - never reuse the production namespace id above.
+[env.staging]
+name = "subdomain-workers-staging"
+workers_dev = true
+routes = []
+
+[env.staging.vars]
+SITES_ROOT_DOMAIN = "staging.livocal.tech"

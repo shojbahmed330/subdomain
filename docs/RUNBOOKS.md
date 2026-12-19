@@ -166,3 +166,139 @@ with JSON `{ "siteId": "<uuid>" }`, `Authorization: Bearer <user access token>`,
   `X-Content-Type-Options: nosniff`; `200` returns
   `{ "ok": true, "synced": [{ "hostname": "...", "action": "written" | "deleted" }] }`.
   Retries are safe (`502`/`503` responses say so).
+
+---
+
+## 3. Router Worker release, rollback and secrets
+
+Source of truth: `wrangler.toml` (environments/bindings), `.github/workflows/worker-release.yml`
+(protected release + rollback), `scripts/worker-version-id.mjs` (version capture),
+`scripts/worker-smoke.mjs` (post-deploy check) and `docs/REPORT.md` (recorded versions).
+
+### Environments
+
+| Environment | Wrangler target                        | Worker / trigger                                                 | Root var               | KV binding                                   | Notes                                                                                               |
+| ----------- | -------------------------------------- | ---------------------------------------------------------------- | ---------------------- | -------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| production  | top-level `wrangler.toml` (no `--env`) | `subdomain-workers` on `*.livocal.tech/*` (`livocal.tech` zone)  | `livocal.tech`         | `SITES` = `26478f2dbf904bc0ab15cd358b68e206` | Live production Worker; untouched until an approved release                                         |
+| staging     | `--env staging` (`[env.staging]`)      | `subdomain-workers-staging`, `workers_dev = true`, `routes = []` | `staging.livocal.tech` | none yet — **approval gate**                 | `routes = []` overrides inherited top-level routes so staging can never take `livocal.tech` traffic |
+
+- The staging KV namespace does not exist yet. Only after explicit approval, create it with
+  `wrangler kv namespace create SITES --env staging` (or the dashboard) and add its **own**
+  id as `[[env.staging.kv_namespaces]]` with `binding = "SITES"` in `wrangler.toml`.
+  Never reuse the production namespace id. Until then the staging dry-run/deploy prints a
+  Wrangler warning that top-level `kv_namespaces` is not inherited; that is expected and
+  the staging Worker runs without a KV binding (scaffold behaviour).
+- A public staging hostname under `staging.livocal.tech` needs its own wildcard DNS/route
+  and is a separate approval gate. Until then staging is reachable only on its
+  `workers.dev` URL.
+- No account id, zone id or API token is stored in `wrangler.toml`. Zone routing uses the
+  public `zone_name = "livocal.tech"`.
+
+### One-time GitHub Environment setup (manual, not in git)
+
+Create two GitHub Environments: `worker-staging` and `worker-production`.
+
+| Setting                             | `worker-staging`                                                                      | `worker-production`                                                    |
+| ----------------------------------- | ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| Required reviewers                  | Recommended                                                                           | **Required** (deploy job waits for approval)                           |
+| Deployment branches/tags            | Any branch                                                                            | Tags matching `worker-v*` (workflow also enforces this guard)          |
+| Secret `CLOUDFLARE_API_TOKEN`       | Scoped token for the account (Workers Scripts edit; KV edit only when binding exists) | Separate/equally scoped token                                          |
+| Variable `CLOUDFLARE_ACCOUNT_ID`    | Cloudflare account id                                                                 | Cloudflare account id                                                  |
+| Variable `WORKER_SMOKE_URL`         | `https://subdomain-workers-staging.<account-subdomain>.workers.dev`                   | A routed host origin under the root, e.g. `https://smoke.livocal.tech` |
+| Variable `WORKER_SMOKE_ROOT_DOMAIN` | `staging.livocal.tech`                                                                | `livocal.tech`                                                         |
+
+- `.github/workflows/worker-release.yml` runs only on `workflow_dispatch` or a pushed
+  `worker-v*` tag; it has no pull-request trigger. `verify` runs `pnpm check` and both
+  dry-runs without any credentials. `deploy` is bound to the chosen protected environment.
+- Pull-request CI (`.github/workflows/ci.yml`) runs `pnpm worker:dry-run` only — no
+  secrets, no Cloudflare calls, never a deploy.
+- Never paste the token into chat, an issue, a commit or `wrangler.toml`.
+
+### Release procedure
+
+1. Confirm `main` is green (CI `ci` check) and you are releasing an approved commit.
+2. Start the workflow — **this requires explicit deploy approval**:
+   - **Production:** `git tag worker-vYYYY.MM.DD && git push origin worker-vYYYY.MM.DD`
+     (any `worker-v*` tag), or Actions → _Worker release_ → _Run workflow_ → choose
+     `worker-production` from the `worker-v*` tag ref.
+   - **Staging:** Actions → _Worker release_ → _Run workflow_ → `worker-staging` from the
+     chosen branch/tag (usually `main`).
+3. Approve the paused `deploy` job in the protected GitHub Environment after checking the
+   ref, commit SHA and that `verify` passed.
+4. The job runs `pnpm exec wrangler deploy --message "release <ref> (<sha>)"` with
+   `--env staging` for staging, using `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`
+   from the environment as process environment variables (never command-line arguments).
+5. The Worker Version ID is extracted from captured deploy output with
+   `node scripts/worker-version-id.mjs <log>` (Wrangler's `Current Version ID:` line),
+   written to the job log and GitHub step summary, and echoed in the job summary. Record
+   it in the release notes / `docs/REPORT.md`.
+6. The smoke step runs `node scripts/worker-smoke.mjs` with `WORKER_SMOKE_URL` and
+   `WORKER_SMOKE_ROOT_DOMAIN`:
+   - `GET /__router/health` → `200`, exact health JSON, `Cache-Control: no-store`,
+     `X-Content-Type-Options: nosniff`.
+   - Host parsing fails closed: when the smoke URL host is one level under the root,
+     `https://www.<root>/` must return `404`; otherwise (workers.dev staging URL) the
+     outside-root base host must return `404` for non-health paths.
+   - Failure messages are static and never print response bodies, headers or secrets.
+   - If the smoke step fails, treat the release as failed and roll back (below).
+7. Record the version id and CI/workflow run link in the completion report.
+
+Local dry-runs (no credentials, no network): `pnpm worker:dry-run` and
+`pnpm worker:dry-run:staging`.
+
+### Rollback procedure
+
+Rollback switches 100% of traffic to an existing Worker Version. It does **not** revert KV
+contents, KV bindings, routes, vars or secrets; if a release changed configuration, fix
+forward or revert `wrangler.toml` and redeploy after the rollback.
+
+**Option A — workflow (preferred, approval-gated):**
+
+1. Actions → _Worker release_ → _Run workflow_.
+2. Choose the protected environment (`worker-staging` or `worker-production`) and set
+   `rollback_version_id` to the previously recorded version UUID (the run summary records
+   it).
+3. Approve the paused deploy job. It runs
+   `pnpm exec wrangler rollback --yes --message "rollback <ref> (<sha>)" [--env staging] <version-id>`
+   and then the same smoke test.
+
+**Option B — manual operator command** (only with approval; use a git-ignored env file or
+shell env, never put the token in the command line):
+
+```bash
+# List recent deployments/versions first (ids are not secrets):
+pnpm exec wrangler deployments list
+pnpm exec wrangler versions list
+
+# Production rollback (top-level config):
+pnpm exec wrangler rollback --yes --message "rollback: <reason>" <version-id>
+
+# Staging rollback:
+pnpm exec wrangler rollback --yes --message "rollback: <reason>" --env staging <version-id>
+
+# Verify after rollback:
+node scripts/worker-smoke.mjs --url <WORKER_SMOKE_URL> --root-domain <root>
+```
+
+Rollback does not require a DNS change; no new DNS record is ever created during release
+or rollback.
+
+### Secrets, rotation and local notes
+
+- The Router Worker currently has **no runtime secrets**: only the public
+  `SITES_ROOT_DOMAIN` var (in `wrangler.toml`) and the `SITES` KV namespace identifier.
+  Future runtime secrets (if any) are set with
+  `pnpm exec wrangler secret put <NAME>` (production) or
+  `pnpm exec wrangler secret put <NAME> --env staging` (staging) from a masked prompt or
+  `--secrets-file` (never in `[vars]`, `VITE_*` or git), and are never echoed in logs.
+- The deploy credential is the GitHub Environment secret `CLOUDFLARE_API_TOKEN`; account
+  identity is the environment variable `CLOUDFLARE_ACCOUNT_ID`. Both environments should
+  use least-privilege, environment-appropriate tokens. Do not enable debug logging
+  (`ACTIONS_STEP_DEBUG`) on release jobs.
+- **Rotation:** create a replacement scoped token in Cloudflare, update the
+  `CLOUDFLARE_API_TOKEN` secret in both GitHub Environments, update the git-ignored
+  `.env.local` (local operators), verify with a dry-run/approved release, then revoke the
+  old token. Rotate immediately if a token ever lands in a tracked file, chat or log; never
+  paste tokens in chat.
+- `wrangler dev` loads `.env.local` values as local-only bindings for local testing; the
+  release workflow has no `.env.local` checkout and never uploads `.env.local` contents.

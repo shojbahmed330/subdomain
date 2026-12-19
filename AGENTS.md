@@ -158,8 +158,28 @@ Every completion report must include:
   hosts, rejects apex/nested/invalid/reserved/punycode labels, fails closed when
   `SITES_ROOT_DOMAIN` is missing/invalid, never echoes request hosts or secrets, and never
   executes customer code. Site lookup must not introduce per-subdomain DNS calls; new
-  subdomains change database metadata plus KV only. `pnpm worker:dry-run` must pass for
-  Worker changes; deploys require explicit approval.
+  subdomains change database metadata plus KV only. `pnpm worker:dry-run` and
+  `pnpm worker:dry-run:staging` must pass for Worker changes; deploys require explicit
+  approval.
+- Worker release rules (Step 3.3+): deploys run only from `.github/workflows/worker-release.yml`
+  (manual dispatch or a `worker-v*` tag) inside the protected GitHub Environment
+  `worker-staging` or `worker-production` after reviewer approval — never from pull-request
+  CI or a local script. The top-level `wrangler.toml` config is the production
+  `livocal.tech` Worker; `[env.staging]` is a separate Worker (`subdomain-workers-staging`,
+  `workers_dev = true`, explicit `routes = []`, root `staging.livocal.tech`) and must never
+  inherit the production route, reuse the production KV namespace id
+  (`26478f2dbf904bc0ab15cd358b68e206`), or receive production traffic. Creating a staging
+  KV namespace, staging DNS/route, or any new GitHub Environment secret is an approval
+  gate. Never put account/zone ids, tokens or
+  other secrets in `wrangler.toml`, workflow files, command-line arguments or logs; the
+  release workflow reads `CLOUDFLARE_API_TOKEN` (secret) and `CLOUDFLARE_ACCOUNT_ID`,
+  `WORKER_SMOKE_URL`, `WORKER_SMOKE_ROOT_DOMAIN` (variables) from the protected GitHub
+  Environment only. `scripts/worker-smoke.mjs` is read-only (GET requests, no secrets,
+  static error messages); `scripts/worker-version-id.mjs` prints only the version UUID from
+  captured deploy output. Record the captured Worker Version ID after every approved
+  release; rollbacks use `wrangler rollback` to a recorded version and never revert KV or
+  bindings. `tests/unit/worker/release-config.test.ts` guards these invariants. See
+  `docs/RUNBOOKS.md` §3.
 - Database changes require a new migration + `pnpm supabase:types`; never edit an existing
   migration. Run `pnpm verify:rls` and `pnpm verify:tenancy` against the local stack before
   committing schema or policy changes.

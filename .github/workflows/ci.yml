@@ -45,6 +45,9 @@ jobs:
       - name: Check (typecheck, lint, format, unit tests, build)
         run: pnpm check
 
+      - name: Worker dry-run (no deploy, no Cloudflare credentials)
+        run: pnpm worker:dry-run
+
       - name: Install Supabase CLI
         uses: supabase/setup-cli@v1
         with:

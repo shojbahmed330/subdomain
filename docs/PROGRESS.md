@@ -722,8 +722,87 @@ Design notes:
 - **DNS-only records** (Resend/DMARC/DKIM under `smartward.livocal.tech`) are unproxied and
   bypass the Worker entirely.
 
-Known gaps / next: R2 artefact serving (Phase 5); server-side KV write path; Step 3.3
-release pipeline.
+Known gaps / next: R2 artefact serving (Phase 5); server-side KV write path; release
+pipeline (delivered in Step 3.3 below).
+
+## Step 3.3 — Worker release pipeline and environment separation (built; approved release pending)
+
+**Status: release workflow, environment separation, smoke script, version capture,
+rollback path, tests and runbook are built. No staging Worker was deployed, no GitHub
+Environment was configured and no Worker was redeployed during this step; production stays
+untouched until an approved release.**
+
+Shipped:
+
+- [x] `wrangler.toml` — top-level stays the production `subdomain-workers` config
+      (`livocal.tech` route, `SITES` KV binding) and adds `[env.staging]`:
+      `subdomain-workers-staging`, `workers_dev = true`, explicit `routes = []` (overrides
+      Wrangler-inherited top-level routes so staging cannot take `livocal.tech` traffic),
+      `SITES_ROOT_DOMAIN = "staging.livocal.tech"` and no production KV namespace id. No
+      account/zone id or token is in the file. Staging KV namespace creation is an approval
+      gate, so the staging dry-run prints Wrangler's expected binding warning.
+- [x] `.github/workflows/worker-release.yml` — no pull-request trigger; runs on
+      `workflow_dispatch` (protected environment choice `worker-staging` /
+      `worker-production`, optional `rollback_version_id`) or `worker-v*` tag push
+      (production). `verify` runs `pnpm check` + both dry-runs with no secrets and enforces
+      that production releases come from a `worker-v*` tag. `deploy` is bound to the chosen
+      protected GitHub Environment (expression evaluated from dispatch input or default
+      `worker-production`), reads `CLOUDFLARE_API_TOKEN` (secret) and
+      `CLOUDFLARE_ACCOUNT_ID` / `WORKER_SMOKE_URL` / `WORKER_SMOKE_ROOT_DOMAIN` (variables),
+      deploys with `wrangler deploy` (`--env staging` for staging) or rolls back with
+      `wrangler rollback` after UUID validation (rollback skips deploy), captures and
+      records the Worker Version ID in the step summary, then runs the smoke script.
+- [x] `.github/workflows/ci.yml` — adds `pnpm worker:dry-run` after `pnpm check`; PR CI
+      still uses no Cloudflare credentials, makes no API calls and never deploys.
+- [x] `package.json` — `worker:dry-run:staging`
+      (`wrangler deploy --dry-run --outdir dist-worker --env staging`).
+- [x] `workers/router/src/smoke-check.ts` + `scripts/worker-smoke.mjs` — GET-only
+      post-deploy smoke: `/__router/health` must return 200 with exact health JSON,
+      `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`; host parsing must
+      fail closed (`www.<root>` reserved host 404 when the base URL host is one level under
+      the root, otherwise the outside-root base host must 404 for non-health paths).
+      Rejects invalid base URLs, embedded credentials, invalid root domains and out-of-range
+      timeouts before any request; static error messages never echo bodies or response data.
+      Also verified end-to-end against local `wrangler dev` (`PASS health`, `PASS
+host-parsing`, exit 0).
+- [x] `workers/router/src/release-log.ts` + `scripts/worker-version-id.mjs` — extracts the
+      last valid `Current Version ID:` / `Worker Version ID:` UUID from captured Wrangler
+      output (handles ANSI escapes and CRLF) and prints only the lowercase UUID; static
+      errors when missing/invalid.
+- [x] Tests: `tests/unit/worker/smoke-check.test.ts` (16), `release-log.test.ts` (7),
+      `release-config.test.ts` (6 — production/staging isolation, `routes = []` override,
+      no account/zone id/token in `wrangler.toml`, dry-run scripts, PR CI dry-run without
+      secrets/deploy, workflow trigger/environment/rollback/version-capture/smoke shape).
+      Worker unit suite **75 tests** in 5 files; full suite **399 tests** in 34 files.
+- [x] `docs/RUNBOOKS.md` §3 — environments table, one-time GitHub Environment setup
+      (reviewers, secrets/variables), release procedure, rollback (workflow + manual
+      `wrangler rollback`), secrets and rotation.
+- [x] Docs updated (`README`, `AGENTS`, `docs/ARCHITECTURE`, `docs/PROGRESS`,
+      `docs/REPORT`, `docs/ROADMAP`, `docs/RUNBOOKS`).
+
+Design notes:
+
+- **Staging cannot shadow production:** Wrangler environments inherit top-level `routes`,
+  so `[env.staging]` sets `routes = []` explicitly; a unit test locks this in. Staging also
+  never references the production KV namespace id.
+- **Protected environments over tracked secrets:** account id, smoke URL/root and the API
+  token live in GitHub Environment configuration; `wrangler.toml` only contains public
+  values (worker name, route, public root var and KV namespace identifier).
+- **Secrets never on the command line or in logs:** the token/account id are passed to the
+  deploy step as environment variables; Wrangler output is captured to a temp file and only
+  the version UUID is extracted/printed; failure messages are static.
+- **Rollback is traffic-only:** `wrangler rollback` switches 100% of traffic to a recorded
+  version; it does not revert KV, bindings, routes or secrets, so config changes need a
+  forward fix/redeploy after the rollback. Documented in the runbook.
+
+Known gaps / next (approval-gated):
+
+- The staging KV namespace is not created yet; staging wildcard DNS/route under
+  `staging.livocal.tech` is not created; GitHub Environments (`worker-staging`,
+  `worker-production`) and their required reviewers/secrets/variables are manual setup.
+- No approved release or rollback drill has been run through the workflow yet; production
+  is untouched since Step 3.2b.
+- R2 artefact serving is Phase 5; Edge Function deployment/staging wiring is Step 4.4.
 
 ## Step 4.1 — Sites and subdomains schema, RLS and plan limits (complete)
 
@@ -847,7 +926,8 @@ Shipped:
 - [x] Tests: 19 site-route tests, 4 Router KV tests, KV store, rebuild planner/runner,
       sync handler, sync gateway, and expanded Cloudflare client tests (KV put/delete/list,
       pagination, malformed responses, limit validation, token redaction); full unit suite
-      31 files / 370 tests; full Worker suite 38 tests; all network calls mocked
+      was 31 files / 370 tests at Step 4.3 (34 files / 399 after Step 3.3 Worker release
+      tests); full Worker suite was 38 tests at this step; all network calls mocked
 - [x] Docs updated (`README`, `AGENTS`, `docs/ARCHITECTURE`, `docs/PROGRESS`,
       `docs/REPORT`, `docs/ROADMAP`, `docs/RUNBOOKS`, `supabase/README`)
 
@@ -872,21 +952,19 @@ Known gaps / next:
   call it after site/subdomain mutations yet; live KV stays empty until an approved
   `pnpm rebuild:kv:apply`. End-to-end HTTP invocation and retry wiring belong to staging
   integration (Step 4.4).
-- Step 3.3 Worker release pipeline (PR dry-run, protected deploy, health check, rollback)
-  remains pending.
 - R2 artefact serving is Phase 5.
 
 ## Next steps (planned)
 
-- **Step 3.3 — Worker release pipeline**: PR dry-run, protected deploy, health check,
-  version capture and rollback.
 - **Step 4.4 — Serving integration and limit audit**: deploy/wire `sync-site-route` in
-  staging, full create → publish → serve → disable flow, concurrency proof for plan limits,
-  reconciliation checks, docs.
+  staging (hosted deployment approval), full create → publish → serve → disable flow,
+  concurrency proof for plan limits, reconciliation checks, docs.
 - **Phase 5+**: content ingestion/R2, build plane, deployments, custom domains, dashboard
   completion, hardening, billing (Phase 11) and launch.
-- Hosted Cloudflare/Supabase resources beyond the approved Step 3.2b resources and local
-  stack remain gated on explicit approval.
+- **Approval-gated operations**: create the staging KV namespace/staging route, configure
+  GitHub Environments and run the first approved Worker release/rollback drill; add
+  hosted Cloudflare/Supabase resources beyond the approved Step 3.2b resources and local
+  stack.
 
 Planned planes (control, build, serving) and their open questions are tracked in
 [docs/ARCHITECTURE.md](ARCHITECTURE.md).

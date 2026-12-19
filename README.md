@@ -8,13 +8,15 @@ Multi-tenant SaaS for publishing customer websites on their own subdomains
 > root domain and the dashboard origin both come from validated environment
 > configuration, so renaming the product or moving domains is a config change only.
 
-## Status: Phase 4 through Step 4.3 built (Router Worker deployed on `livocal.tech`; sync endpoint staging wiring pending)
+## Status: Phase 4 through Step 4.3 built (Router Worker deployed on `livocal.tech`; Step 3.3 release pipeline built, approved release pending)
 
-Phase 1 (Steps 1.1-1.4) and Phase 2 (Steps 2.1-2.4) are complete. Phase 3 is complete
-through Step 3.2b: the Router Worker is deployed on the `livocal.tech` zone with the
-`*.livocal.tech/*` route and the `SITES` KV binding (Step 3.3 release pipeline pending).
-Phase 4 has started (Steps 4.1-4.2 done; Step 4.3's shared contract, Router lookup, real
-`SITES` namespace, server-side sync Edge Function and KV rebuild CLI are built and
+Phase 1 (Steps 1.1-1.4) and Phase 2 (Steps 2.1-2.4) are complete. Phase 3 is built
+through Step 3.3: the Router Worker is deployed on the `livocal.tech` zone with the
+`*.livocal.tech/*` route and the `SITES` KV binding (Step 3.2b), and a protected
+manual/tag-only release workflow with staging/production separation, version capture,
+smoke test and rollback is in place (Step 3.3; no approved staging release has been run
+yet). Phase 4 has started (Steps 4.1-4.2 done; Step 4.3's shared contract, Router lookup,
+real `SITES` namespace, server-side sync Edge Function and KV rebuild CLI are built and
 unit-tested; end-to-end client invocation and hosted deployment are pending staging):
 
 - **Control plane (1.2, 2.1):** `supabase/` local config, `profiles`, `organizations`,
@@ -48,6 +50,18 @@ unit-tested; end-to-end client invocation and hosted deployment are pending stag
   and returns health, placeholder or `404` responses. **Deployed** as `subdomain-workers`
   on the `livocal.tech` zone with the `*.livocal.tech/*` route and the `SITES` KV binding;
   `pnpm worker:dry-run` still builds the bundle locally.
+- **Worker release pipeline (3.3):** `.github/workflows/worker-release.yml` runs only via
+  manual dispatch or a `worker-v*` tag and deploys only inside a protected GitHub
+  Environment (`worker-staging` / `worker-production`). Wrangler config defines an
+  isolated staging Worker (`subdomain-workers-staging`, `workers_dev = true`,
+  `routes = []`, root `staging.livocal.tech`, no production KV id) alongside the
+  production default; no account/zone id or token is in `wrangler.toml`. The workflow
+  verifies with `pnpm check` + dry-runs, captures the deployed Worker Version ID via
+  `scripts/worker-version-id.mjs`, smoke-tests health + host parsing with
+  `scripts/worker-smoke.mjs`, and supports rollback by version id. PR CI only runs
+  `pnpm worker:dry-run` (no secrets, no deploy). **No approved staging release or
+  rollback drill has been executed yet; creating the staging KV namespace and setting up
+  GitHub Environments require the documented approvals.**
 - **Sites and subdomains (4.1-4.2):** new `sites` and `subdomains` tables with RLS,
   DB-enforced plan limits (free: 1 website / 1 subdomain) under a per-organization advisory
   lock, immutable creator/organization fields, reserved-label and one-level hostname checks,
@@ -68,7 +82,7 @@ unit-tested; end-to-end client invocation and hosted deployment are pending stag
   empty until an approved rebuild apply. **Server-side only:** never write KV from the
   browser.
 - **Not built yet:** site content/uploads, deploys, custom domains, billing/payments
-  (Phase 11), R2 buckets, the Worker release pipeline (Step 3.3), hosted Supabase
+  (Phase 11), R2 buckets, a staging Cloudflare KV namespace/routes, hosted Supabase
   project/Edge Function deployment and dashboard invocation of the route sync endpoint.
   **No demo data, charts, counters or success messages** — nothing is faked.
 - A full local Supabase stack (Docker) is required for database work **and for
@@ -107,28 +121,29 @@ instead of showing a blank page.
 
 ## Scripts
 
-| Script                  | What it does                                                     |
-| ----------------------- | ---------------------------------------------------------------- |
-| `pnpm dev`              | Vite dev server on port 5173 (strict port)                       |
-| `pnpm build`            | Production build to `dist/` (`typecheck` is separate)            |
-| `pnpm preview`          | Serve the production build locally                               |
-| `pnpm typecheck`        | `tsc --noEmit` over app, tests and tooling configs               |
-| `pnpm lint`             | ESLint with `--max-warnings 0`                                   |
-| `pnpm format`           | Prettier write                                                   |
-| `pnpm format:check`     | Prettier check (used by CI)                                      |
-| `pnpm test`             | Vitest unit/integration tests (jsdom + Testing Library)          |
-| `pnpm test:e2e`         | Playwright browser tests (starts its own dev server)             |
-| `pnpm supabase:start`   | Start the local Supabase stack (Docker)                          |
-| `pnpm supabase:stop`    | Stop the local stack                                             |
-| `pnpm supabase:status`  | Show local URLs and keys                                         |
-| `pnpm supabase:reset`   | Re-apply all migrations to a clean local database                |
-| `pnpm supabase:types`   | Regenerate `src/types/database.ts` and format it                 |
-| `pnpm verify:rls`       | Prove profile RLS isolation against the running local stack      |
-| `pnpm verify:tenancy`   | Prove tenancy RLS + RBAC (orgs, members, invitations) against it |
-| `pnpm rebuild:kv`       | Dry-run KV route rebuild/repair from Postgres (no KV writes)     |
-| `pnpm rebuild:kv:apply` | Apply the KV route rebuild plan (explicit approval gate)         |
-| `pnpm worker:dry-run`   | Bundle the Router Worker locally with Wrangler (no deploy)       |
-| `pnpm check`            | `typecheck` → `lint` → `format:check` → `test` → `build`         |
+| Script                        | What it does                                                     |
+| ----------------------------- | ---------------------------------------------------------------- |
+| `pnpm dev`                    | Vite dev server on port 5173 (strict port)                       |
+| `pnpm build`                  | Production build to `dist/` (`typecheck` is separate)            |
+| `pnpm preview`                | Serve the production build locally                               |
+| `pnpm typecheck`              | `tsc --noEmit` over app, tests and tooling configs               |
+| `pnpm lint`                   | ESLint with `--max-warnings 0`                                   |
+| `pnpm format`                 | Prettier write                                                   |
+| `pnpm format:check`           | Prettier check (used by CI)                                      |
+| `pnpm test`                   | Vitest unit/integration tests (jsdom + Testing Library)          |
+| `pnpm test:e2e`               | Playwright browser tests (starts its own dev server)             |
+| `pnpm supabase:start`         | Start the local Supabase stack (Docker)                          |
+| `pnpm supabase:stop`          | Stop the local stack                                             |
+| `pnpm supabase:status`        | Show local URLs and keys                                         |
+| `pnpm supabase:reset`         | Re-apply all migrations to a clean local database                |
+| `pnpm supabase:types`         | Regenerate `src/types/database.ts` and format it                 |
+| `pnpm verify:rls`             | Prove profile RLS isolation against the running local stack      |
+| `pnpm verify:tenancy`         | Prove tenancy RLS + RBAC (orgs, members, invitations) against it |
+| `pnpm rebuild:kv`             | Dry-run KV route rebuild/repair from Postgres (no KV writes)     |
+| `pnpm rebuild:kv:apply`       | Apply the KV route rebuild plan (explicit approval gate)         |
+| `pnpm worker:dry-run`         | Bundle the Router Worker locally with Wrangler (no deploy)       |
+| `pnpm worker:dry-run:staging` | Bundle the staging Worker config locally (no deploy)             |
+| `pnpm check`                  | `typecheck` → `lint` → `format:check` → `test` → `build`         |
 
 `pnpm test:e2e` needs browsers once: `pnpm exec playwright install chromium`.
 `pnpm verify:rls` is **not** part of `pnpm check` because it requires Docker and a running
@@ -469,10 +484,11 @@ main.tsx → App → ErrorBoundary → AppConfigProvider → AppProviders
 
 Step 3.1 adds the server-side foundation. Step 3.2a adds the Router Worker source and local
 dry-run. Step 3.2b deploys the Worker to the `livocal.tech` zone with the
-`*.livocal.tech/*` route and creates the `SITES` KV namespace. Step 4.3 adds the
-server-side `sync-site-route` Edge Function and the KV rebuild CLI/runbook. Tests and CI
-never make a real Cloudflare API request; deployment and KV `--apply` are manual, approved
-steps.
+`*.livocal.tech/*` route and creates the `SITES` KV namespace. Step 3.3 adds the protected
+release/rollback workflow, staging environment separation, version capture and smoke
+script. Step 4.3 adds the server-side `sync-site-route` Edge Function and the KV rebuild
+CLI/runbook. Tests and CI never make a real Cloudflare API request; deployment and KV
+`--apply` are manual, approved steps.
 
 **Server-side credentials** — these are read by Edge Functions / Workers through
 `process.env`, validated with Zod in `supabase/functions/_shared/env.ts`, and must **never**
@@ -539,6 +555,26 @@ safe to re-run after a partial failure. Output shows only mode, counts and key n
 values, tokens or keys. Full procedure and rollback in
 [docs/RUNBOOKS.md](docs/RUNBOOKS.md).
 
+**Worker release pipeline (`.github/workflows/worker-release.yml`)** — releases are
+manual (`workflow_dispatch` choosing `worker-staging` or `worker-production`) or triggered
+by pushing a `worker-v*` tag (always production). Production releases only run from a
+`worker-v*` tag; the `verify` job runs `pnpm check` and both Worker dry-runs with no
+Cloudflare credentials. The `deploy` job is bound to the chosen protected GitHub
+Environment, which supplies `CLOUDFLARE_API_TOKEN` (secret) and `CLOUDFLARE_ACCOUNT_ID`,
+`WORKER_SMOKE_URL`, `WORKER_SMOKE_ROOT_DOMAIN` (variables); it deploys with
+`wrangler deploy` (plus `--env staging` for staging) or rolls back with
+`wrangler rollback` when `rollback_version_id` is provided, captures the Worker Version ID
+with `scripts/worker-version-id.mjs`, records it in the step summary, and runs
+`scripts/worker-smoke.mjs`. The smoke script only sends GET requests: it checks
+`/__router/health` (200, health JSON, `Cache-Control: no-store`, `nosniff`) and
+fail-closed host parsing (reserved `www.<root>` when the smoke URL is under the root,
+otherwise the outside-root base host returns 404). Environment protection, required
+reviewers and secrets are configured in GitHub, not in tracked files; full setup, release
+and rollback steps are in [docs/RUNBOOKS.md](docs/RUNBOOKS.md). **Pending approval:**
+creating the staging KV namespace (currently omitted from `[env.staging]`, so Wrangler
+prints a binding warning on the staging dry-run), adding GitHub Environments, and running
+the first approved release/rollback drill. PR CI never deploys.
+
 **Router Worker** — `workers/router/src/router.ts` contains the pure request handler: it
 normalises the `Host` header, accepts only one-level `<label>.<root>` hosts, rejects the
 apex, nested labels, invalid DNS labels and reserved infrastructure labels (`app`, `api`,
@@ -567,15 +603,19 @@ The live edge is `subdomain-workers` on the `livocal.tech` zone:
   from the previous origin until the dashboard is deployed.
 
 The wildcard DNS plan and the one-level subdomain SSL limitation are documented in
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#10-cloudflare-base-phase-3). Step 3.3 adds the
-release pipeline.
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#10-cloudflare-base-phase-3). Release and
+rollback procedures are in [docs/RUNBOOKS.md](docs/RUNBOOKS.md).
 
 **Wrangler config** — `wrangler.toml` at the repository root points at
-`workers/router/src/index.ts`, pins `name = "subdomain-workers"` and
-`compatibility_date = "2026-12-01"`, and commits the public `SITES_ROOT_DOMAIN` var, the
-`*.livocal.tech/*` route and the KV binding id (an identifier, not a secret). It contains
-no API token and no account/zone id. `pnpm worker:dry-run` bundles the Worker locally
-(`dist-worker/` is git-ignored). Wrangler is pinned as a devDependency (`4.173.1`).
+`workers/router/src/index.ts`, pins the production-stack top-level config
+(`name = "subdomain-workers"`, `compatibility_date = "2026-12-01"`, `workers_dev = false`,
+public `SITES_ROOT_DOMAIN = "livocal.tech"` var, `*.livocal.tech/*` route and KV binding id
+— identifiers, not secrets) and defines `[env.staging]` as a separate Worker
+(`subdomain-workers-staging`, `workers_dev = true`, `routes = []` so it never inherits the
+livocal.tech route, root `staging.livocal.tech`, and no production KV namespace id). It
+contains no API token and no account/zone id. `pnpm worker:dry-run` and
+`pnpm worker:dry-run:staging` bundle the respective configs locally (`dist-worker/` is
+git-ignored). Wrangler is pinned as a devDependency (`4.173.1`).
 
 ## Design system
 
@@ -615,23 +655,29 @@ Steps on `ubuntu-latest` (job timeout 30 minutes):
    to be on `PATH` first for the built-in pnpm cache to resolve the store
 2. `pnpm install --frozen-lockfile`
 3. `pnpm check` (typecheck, lint, format:check, unit tests, build)
-4. `supabase/setup-cli@v1` pinned to `3.6.0` (matches `devDependencies.supabase`)
-5. `supabase start` (10 minute timeout, captured log printed on failure, then polls the
+4. `pnpm worker:dry-run` (local Wrangler bundle of the production config — no Cloudflare
+   credentials, no deploy; this workflow never deploys the Worker)
+5. `supabase/setup-cli@v1` pinned to `3.6.0` (matches `devDependencies.supabase`)
+6. `supabase start` (10 minute timeout, captured log printed on failure, then polls the
    REST endpoint on port 54421 until it responds) and `supabase db reset --no-seed` to
    prove the migrations replay from scratch
-6. `pnpm exec playwright install --with-deps chromium`
-7. `pnpm test:e2e` — `playwright.config.ts` reads the API URL and anon key from
+7. `pnpm exec playwright install --with-deps chromium`
+8. `pnpm test:e2e` — `playwright.config.ts` reads the API URL and anon key from
    `supabase status -o env` at config load, so no extra env export step is needed
-8. `pnpm verify:rls` against the same running stack
-9. `pnpm verify:tenancy` for the tenancy RLS/RBAC checks
-10. On failure: uploads `playwright-report/` and `test-results/` (retention 14 days)
-11. Cleanup with `supabase stop --no-backup` whenever the stack was started (even after a
+9. `pnpm verify:rls` against the same running stack
+10. `pnpm verify:tenancy` for the tenancy RLS/RBAC checks
+11. On failure: uploads `playwright-report/` and `test-results/` (retention 14 days)
+12. Cleanup with `supabase stop --no-backup` whenever the stack was started (even after a
     failed test or RLS step)
 
 No secrets are referenced or required — the workflow uses the public local Supabase demo
 stack and runs on fork pull requests (`pull_request`, never `pull_request_target`).
 Supabase's `start` output is captured to a file and only printed if it fails, keeping
 demo keys out of the job log.
+
+Worker releases are separate: `.github/workflows/worker-release.yml` is manual/tag-only,
+uses protected GitHub Environments and is documented in
+[docs/RUNBOOKS.md](docs/RUNBOOKS.md).
 
 **Branch protection (manual, one-time):** after the first green run, open GitHub →
 Settings → Branches → protect `main` → enable "Require status checks to pass before
@@ -643,7 +689,7 @@ merging" and select the `ci` check.
 - [Roadmap](docs/ROADMAP.md) — completed work, remaining phases, step-by-step plan and gates
 - [Progress log](docs/PROGRESS.md) — what each step shipped and what is next
 - [Full project report](docs/REPORT.md) — consolidated record of all completed steps, decisions and evidence
-- [Runbooks](docs/RUNBOOKS.md) — KV route rebuild/repair and `sync-site-route` operational procedures
+- [Runbooks](docs/RUNBOOKS.md) — Worker release/rollback, KV route rebuild/repair and `sync-site-route` procedures
 
 ## Security notes
 
@@ -656,7 +702,11 @@ merging" and select the `ci` check.
   placeholders only). The `sync-site-route` Edge Function uses the anon key plus the
   caller's token, never `service_role`. The operator-only KV rebuild CLI reads
   `SUPABASE_SERVICE_ROLE_KEY` server-side from the git-ignored env file and never prints,
-  logs or commits it.
+  logs or commits it. Worker releases use a protected GitHub Environment secret
+  (`CLOUDFLARE_API_TOKEN`) and variables (`CLOUDFLARE_ACCOUNT_ID`, `WORKER_SMOKE_URL`,
+  `WORKER_SMOKE_ROOT_DOMAIN`); no token or account/zone id is stored in `wrangler.toml`,
+  passed on a command line or printed in logs, and pull-request CI runs dry-run only with
+  no Cloudflare credentials.
 - The browser client only ever uses the **public anon/publishable key**. `service_role`
   (legacy JWT role) and `sb_secret_` keys are rejected by the env schema before startup.
 - Tenant isolation is enforced by **Postgres RLS**, verified by `pnpm verify:rls` and

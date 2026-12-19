@@ -23,9 +23,9 @@ Two hard constraints shape every plane below:
 | Dashboard SPA | Operator UI: overview, sites, domains, deploys, billing | React, Vite, TypeScript, Tailwind, React Router, TanStack Query, RHF + Zod | **BUILT**: shell, routing, tokens, env validation, error handling, auth pages, AuthProvider and ProtectedRoute, organization switcher, active-organization context in the shell, permission-aware navigation, organization-scoped overview, team management page, invitation acceptance page, sites list/detail and subdomain reserve/release. Screens for domains/deploys/billing are **PLANNED**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | Control plane | Tenancy, auth, metadata, jobs, RLS, consent/audit       | Supabase (Postgres, Auth, RLS, Storage, Edge Functions)                    | **BUILT**: `profiles` table + auth flows (email sign-up/sign-in/sign-out/password reset), tenancy schema (`organizations`, `organization_members`, `invitations`, `platform_admins`) with RLS, DB-enforced RBAC and personal-org trigger, generated types, typed browser client. Tenancy **UI** (org switcher, team management, invitations) is **BUILT** for Steps 2.1-2.2; plans, plan limits (`plans`, `plan_limits`, `check_plan_limit`, `get_plan_limit`) and immutable `audit_logs` with owner/admin read access are **BUILT** for Step 2.4; `sites` + `subdomains` with RLS, plan-limit triggers, integrity checks and audit are **BUILT** for Steps 4.1-4.2; the `sync-site-route` Edge Function (KV route sync) is **BUILT** for Step 4.3 (unit-tested, not deployed); payments/billing (Phase 11), other tables (domains, deployments) and other Edge Functions are **PLANNED** |
 | Build plane   | Pull a customer's site, install, build, store artefacts | Cloudflare Workers, Containers, Queues, R2                                 | **PLANNED**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| Serving plane | Serve published sites on subdomains and custom domains  | Cloudflare Workers, R2, KV                                                 | **PARTIAL (Steps 3.2b, 4.3)**: Router Worker deployed on `livocal.tech` reads the `SITES` KV binding and serves a placeholder for active routes; KV route contract + server-side sync/rebuild modules built and unit-tested; **PLANNED**: R2 artefact serving (Phase 5), custom domains (Phase 8), release pipeline (Step 3.3)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| Edge/DNS      | Wildcard DNS, custom-domain validation, certificates    | Cloudflare                                                                 | **BUILT (Steps 3.1–3.2b)**: server-side env validation, API client, Router Worker deployed on `livocal.tech` (`*.livocal.tech/*` route, `SITES` KV binding) and `wrangler.toml`; **PLANNED**: R2 artefact serving, certificates/custom domains (Steps 3.3, 5.x)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| CI            | Typecheck, lint, format, unit tests, build, e2e, RLS    | GitHub Actions                                                             | **BUILT**: `.github/workflows/ci.yml` â€” one sequential `ci` job on push/PR to `main`; local Supabase stack provisioned on the runner                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| Serving plane | Serve published sites on subdomains and custom domains  | Cloudflare Workers, R2, KV                                                 | **PARTIAL (Steps 3.2b, 3.3, 4.3)**: Router Worker deployed on `livocal.tech` with a protected release/rollback pipeline (Step 3.3), reads the `SITES` KV binding and serves a placeholder for active routes; KV route contract + server-side sync/rebuild modules built and unit-tested; **PLANNED**: R2 artefact serving (Phase 5), custom domains (Phase 8)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Edge/DNS      | Wildcard DNS, custom-domain validation, certificates    | Cloudflare                                                                 | **BUILT (Steps 3.1–3.3, 4.3)**: server-side env validation, API client, Router Worker deployed on `livocal.tech` (`*.livocal.tech/*` route, `SITES` KV binding), staging/production Wrangler environments and protected release workflow in `wrangler.toml` / `.github/workflows/worker-release.yml`; **PLANNED**: R2 artefact serving, certificates/custom domains (Phase 5, 8)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| CI            | Typecheck, lint, format, unit tests, build, e2e, RLS    | GitHub Actions                                                             | **BUILT**: `.github/workflows/ci.yml` — one sequential `ci` job on push/PR to `main` with local Supabase stack and Worker dry-run; `.github/workflows/worker-release.yml` — manual/tag-only protected Worker release/rollback (Step 3.3)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 
 The dashboard talks to Supabase Auth (`/auth/v1`) and PostgREST (`/rest/v1`) on the local
 Supabase stack when a user signs in, signs up, resets a password, loads their profile or
@@ -73,10 +73,13 @@ supabase/
     cloudflare/kv-store.ts / site-route-sync.ts / site-route-rebuild.ts  KV adapter, per-site sync, rebuild planner/applier
   functions/sync-site-route/  Edge Function HTTP handler, Supabase gateway and Deno serve entry (not deployed)
 scripts/rebuild-site-routes.mjs  operator-only KV rebuild CLI (dry-run default, --apply gate)
+scripts/worker-smoke.mjs  post-deploy Worker smoke check (health + host parsing, GET only)
+scripts/worker-version-id.mjs  extracts the Worker Version ID from captured deploy output
 scripts/verify-rls.mjs RLS isolation proof (needs the local stack)
-wrangler.toml          Cloudflare Workers config (name, main, compatibility_date, route, SITES KV binding)
-workers/router/        deployed Router Worker source (host parsing, health, KV lookup placeholder)
-docs/RUNBOOKS.md       KV rebuild/repair and sync-site-route operating procedures
+.github/workflows/worker-release.yml  protected manual/tag-only Worker release + rollback
+wrangler.toml          Workers config: production route/KV + isolated [env.staging]
+workers/router/        deployed Router Worker source + smoke-check/release-log helpers
+docs/RUNBOOKS.md       Worker release/rollback, KV rebuild/repair and sync-site-route runbooks
 tests/{unit,e2e}/
 ```
 
@@ -527,7 +530,8 @@ nosniff`; CORS only for the exact `DASHBOARD_URL` origin. Server env adds requir
   `sync-handler.test.ts` (16 incl. root-domain rejection, CORS, auth, body limits, error
   mapping), `sync-gateway.test.ts` (10 incl. timeout, malformed responses, RBAC), plus
   expanded Cloudflare client tests for KV put/delete/list pagination/malformed/repeated
-  cursor/limit validation. Full unit suite: 31 files / 370 tests. No real network calls.
+  cursor/limit validation. Full unit suite was 31 files / 370 tests at Step 4.3 (34 files /
+  399 tests after the Step 3.3 Worker release tests). No real network calls.
 
 Not yet done / gated: `sync-site-route` has not been deployed to a hosted Supabase
 project and the dashboard does not call it after site/subdomain mutations; local Edge
@@ -565,12 +569,18 @@ request targeting `main`. One sequential `ci` job keeps the pipeline simple and 
 same local Supabase stack serve both the Playwright suite and the RLS checks.
 
 ```text
-checkout â†’ pnpm (12.27.0) â†’ node (.nvmrc, cache: pnpm) â†’ pnpm install --frozen-lockfile
-        â†’ pnpm check (typecheck, lint, format, unit, build)
-        â†’ supabase/setup-cli 3.6.0 â†’ supabase start (+ REST health poll) â†’ db reset --no-seed
-        â†’ playwright install chromium â†’ pnpm test:e2e â†’ pnpm verify:rls â†’ pnpm verify:tenancy
-        â†’ upload playwright-report on failure â†’ supabase stop --no-backup (always)
+checkout → pnpm (12.27.0) → node (.nvmrc, cache: pnpm) → pnpm install --frozen-lockfile
+        → pnpm check (typecheck, lint, format, unit, build)
+        → pnpm worker:dry-run (production config, no Cloudflare credentials, no deploy)
+        → supabase/setup-cli 3.6.0 → supabase start (+ REST health poll) → db reset --no-seed
+        → playwright install chromium → pnpm test:e2e → pnpm verify:rls → pnpm verify:tenancy
+        → upload playwright-report on failure → supabase stop --no-backup (always)
 ```
+
+`worker-release.yml` is separate: manual dispatch or `worker-v*` tag only, no pull-request
+trigger, deploy job bound to protected GitHub Environments (`worker-staging` /
+`worker-production`) with post-deploy smoke and rollback support; see
+[RUNBOOKS.md](RUNBOOKS.md) §3.
 
 - **No secrets:** the workflow only talks to the local Docker stack, so it also runs on
   pull requests from forks (`pull_request`, never `pull_request_target`).
@@ -587,11 +597,13 @@ checkout â†’ pnpm (12.27.0) â†’ node (.nvmrc, cache: pnpm) â†’ pn
 
 ## 10. Cloudflare Base (Phase 3)
 
-### Step 3.1 — Server-side foundation (BUILT; DNS/Workers PLANNED)
+### Step 3.1 — Server-side foundation (BUILT)
 
-**Status: scaffolding only.** No real Cloudflare resources are created in this step: no
-DNS records, no Workers, no routes, no R2 buckets, no KV namespaces, and no request is
-ever made to the real Cloudflare API in code paths executed by tests or CI.
+**Status at Step 3.1: scaffolding only.** This step created no Cloudflare resources (DNS
+records, Workers, routes, R2 buckets, KV namespaces). Later approved steps added the Router
+Worker route and `SITES` KV binding (Step 3.2b), the protected release workflow (Step 3.3)
+and the KV sync/rebuild source (Step 4.3). No request is ever made to the real Cloudflare
+API in code paths executed by tests or CI.
 
 **Server-side credentials (never in the browser):**
 
@@ -612,8 +624,10 @@ ever made to the real Cloudflare API in code paths executed by tests or CI.
   never `VITE_` variables and never read by `src/`.
 - These values are never `VITE_` variables and are never read by `src/config/env.ts` or
   any client code. For deployed Edge Functions they are set with `supabase secrets set`;
-  locally they belong in a git-ignored env file. `.env.example` holds commented
-  placeholders only.
+  locally they belong in a git-ignored env file. `.env.example` holds empty placeholders
+  only. The Worker release workflow reads `CLOUDFLARE_API_TOKEN` (protected GitHub
+  Environment secret) and `CLOUDFLARE_ACCOUNT_ID` (environment variable) at deploy time;
+  neither is stored in `wrangler.toml` or printed in logs.
 - **Import boundary:** ESLint `no-restricted-imports` blocks `src/**` from importing
   `supabase/functions/**`, and `tests/unit/cloudflare/import-boundary.test.ts` scans `src/`
   for any such import or raw reference.
@@ -640,23 +654,27 @@ ever made to the real Cloudflare API in code paths executed by tests or CI.
   parsing, error envelope mapping, token redaction/absence from messages and stack traces,
   AbortController timeout, network failure.
 
-**Wrangler scaffold (`wrangler.toml` at repository root):**
+**Wrangler config (`wrangler.toml` at repository root, current state):**
 
-- Chosen at the root because no Worker source exists yet; Step 3.2 adds the first Worker
-  and can keep this account-level config or split it under `workers/`.
-- Contains only `name = "subdomain-workers"` and `compatibility_date = "2026-12-01"`.
-  No `account_id`, `zone_id`, routes, R2 bindings, KV namespaces or secrets are committed
-  (`CLOUDFLARE_ACCOUNT_ID` / `CLOUDFLARE_ZONE_ID` come from the environment or
-  `wrangler login`). Wrangler is added as a devDependency in Step 3.2 when the first Worker
-  is created; no `cf:verify` script is added (it would need real credentials). `.wrangler/`
-  local cache is git-ignored.
+- Single root config: top-level = production `subdomain-workers` for the `livocal.tech`
+  zone (public `SITES_ROOT_DOMAIN` var, `*.livocal.tech/*` route, `SITES` KV binding, no
+  `workers_dev`), plus `[env.staging]` for the isolated staging Worker
+  (`subdomain-workers-staging`, `workers_dev = true`, `routes = []`,
+  `SITES_ROOT_DOMAIN = "staging.livocal.tech"`, no production KV id).
+- No `account_id`, `zone_id`, API token or secret is committed
+  (`CLOUDFLARE_ACCOUNT_ID` / `CLOUDFLARE_API_TOKEN` come from the protected GitHub
+  Environment at release time or local git-ignored env). Wrangler is pinned as
+  devDependency `4.173.1`; `pnpm worker:dry-run` / `pnpm worker:dry-run:staging` bundle to
+  git-ignored `dist-worker/`. `.wrangler/` local cache is git-ignored.
 
-**Wildcard DNS and routing plan (documentation only — nothing created yet):**
+**Wildcard DNS and routing plan (route deployed; existing proxied wildcard reused):**
 
 - Wildcard DNS record: `*` `AAAA` `100::` **proxied** for the sites root domain
   (`livocal.tech`), plus explicit `A`/`AAAA`/`CNAME` records for `app`, `api` and `www`
   pointing at their respective endpoints. `100::` is Cloudflare's discard prefix used as a
-  placeholder origin when the Worker intercepts the request; it is not a real server.
+  placeholder origin when the Worker intercepts the request; it is not a real server. In
+  practice the zone's pre-existing proxied `*`/apex/`www` A records were reused in Step
+  3.2b and no new DNS record was created.
 - Worker route plan: `*.livocal.tech/*` → **Router Worker** (Step 3.2), which resolves the
   subdomain to a site and serves content from R2/KV or proxies to the origin.
 - **No DNS API call per new subdomain:** because the wildcard record already routes every
@@ -703,21 +721,62 @@ SITES_ROOT_DOMAIN = "livocal.tech"`, route `*.livocal.tech/*` on `zone_name =
   write → `200` placeholder, KV delete → `404`; the apex is not routed and still returns
   `522` from the previous origin.
 
-Known gaps: R2 artefact serving (Phase 5), the Worker release pipeline (Step 3.3), and
-deploying/invoking the Step 4.3 `sync-site-route` Edge Function from the dashboard (source
-and mocked unit tests exist; staging integration pending). The wildcard DNS record
-already existed and is proxied, so no `*` AAAA `100::` record was needed; `app`/`api`/`www`
-records were not created because the router reserves those labels and the apex host is not
-yet deployed.
+Known gaps: R2 artefact serving (Phase 5), the protected release workflow's first approved
+staging release/rollback drill (pipeline built in Step 3.3; staging KV namespace and GitHub
+Environments pending approval), and deploying/invoking the Step 4.3 `sync-site-route` Edge
+Function from the dashboard (source and mocked unit tests exist; staging integration
+pending). The wildcard DNS record already existed and is proxied, so no `*` AAAA `100::`
+record was needed; `app`/`api`/`www` records were not created because the router reserves
+those labels and the apex host is not yet deployed.
+
+### Step 3.3 — Worker release pipeline and environment separation (BUILT; approved release pending)
+
+- `wrangler.toml`: top-level production config plus `[env.staging]`
+  (`subdomain-workers-staging`, `workers_dev = true`, explicit `routes = []` overriding
+  inherited top-level routes, `SITES_ROOT_DOMAIN = "staging.livocal.tech"`, no production
+  KV namespace id). The staging KV namespace is an approval gate (omitted until created).
+- `.github/workflows/worker-release.yml`: triggers only on `workflow_dispatch` (environment
+  choice `worker-staging`/`worker-production`, optional `rollback_version_id`) or a
+  `worker-v*` tag push (production). No pull-request trigger. `verify` runs `pnpm check` +
+  both dry-runs with no secrets and enforces the production `worker-v*` tag rule. `deploy`
+  is bound to the protected environment expression
+  (`github.event_name == 'workflow_dispatch' && inputs.environment || 'worker-production'`),
+  reads `CLOUDFLARE_API_TOKEN` (secret) and `CLOUDFLARE_ACCOUNT_ID` / `WORKER_SMOKE_URL` /
+  `WORKER_SMOKE_ROOT_DOMAIN` (variables) from that environment, deploys with
+  `wrangler deploy` (`--env staging` for staging) or rolls back with `wrangler rollback`
+  after strict UUID validation, extracts the Worker Version ID from captured output, writes
+  it to the job summary, and runs the smoke script. No secret is passed on a command line
+  or printed.
+- `workers/router/src/smoke-check.ts` + `scripts/worker-smoke.mjs`: GET-only post-deploy
+  smoke — health 200 health JSON, `Cache-Control: no-store`, `nosniff`; host parsing fails
+  closed (reserved `www.<root>` 404 when base host is under the root, otherwise
+  outside-root base host 404 for non-health paths). Static error messages, no response
+  bodies or secrets; also proven against local `wrangler dev` during development.
+- `workers/router/src/release-log.ts` + `scripts/worker-version-id.mjs`: extracts the last
+  valid `Current Version ID:` / `Worker Version ID:` UUID from ANSI/CRLF Wrangler output
+  and prints only the lowercase UUID.
+- `package.json`: `worker:dry-run:staging` alongside `worker:dry-run`. `.github/workflows/ci.yml`:
+  adds `pnpm worker:dry-run` after `pnpm check` (no credentials, never deploys).
+- Tests: `tests/unit/worker/smoke-check.test.ts`, `release-log.test.ts`,
+  `release-config.test.ts` (asserts production/staging isolation, no account/zone ids or
+  tokens in `wrangler.toml`, PR CI dry-run without secrets/deploy, workflow protection
+  shape, rollback path). Real network calls are mocked.
+- Runbook: `docs/RUNBOOKS.md` §3 covers one-time GitHub Environment setup, release,
+  rollback (workflow or manual `wrangler rollback`), secrets and rotation.
+
+Not yet done (gated): creating the staging KV namespace and staging wildcard DNS/route,
+configuring the GitHub Environments/reviewers, and running the first approved
+release + rollback drill. Production was not redeployed in this step.
 
 ## 11. Not built yet (current non-goals)
 
 No R2 bucket, upload/build/deploy/rollback path, custom-domain or TLS automation, payment
 or billing integration (Phase 11), site content serving, dashboard invocation/deployment of
-the `sync-site-route` Edge Function, Worker release pipeline (Step 3.3), analytics, demo
-data, tables beyond the ten migrations' tables (`profiles`, `organizations`,
-`organization_members`, `invitations`, `platform_admins`, `plans`, `plan_limits`,
-`audit_logs`, `sites`, `subdomains`), plan/billing UI, audit-log viewer, or hosted
-Supabase project/production frontend. Authentication UI covers email/password only (no
-OAuth, MFA or magic links). `sync-site-route` exists as source and mocked unit tests only;
-live KV stays empty until an approved `pnpm rebuild:kv:apply` or staging wiring.
+the `sync-site-route` Edge Function, an executed staging Worker release/rollback drill or
+staging KV namespace, analytics, demo data, tables beyond the ten migrations' tables
+(`profiles`, `organizations`, `organization_members`, `invitations`, `platform_admins`,
+`plans`, `plan_limits`, `audit_logs`, `sites`, `subdomains`), plan/billing UI, audit-log
+viewer, or hosted Supabase project/production frontend. Authentication UI covers
+email/password only (no OAuth, MFA or magic links). `sync-site-route` exists as source and
+mocked unit tests only; live KV stays empty until an approved `pnpm rebuild:kv:apply` or
+staging wiring.
