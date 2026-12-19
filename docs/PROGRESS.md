@@ -807,44 +807,86 @@ Design notes / deviations:
 Known gaps: no rename/archive UI yet (API supports `updateSite`); no site content or
 deployments; KV/serving and uploads are later steps.
 
-## Step 4.3 — KV route contract and Router lookup (KV + lookup complete; write path pending)
+## Step 4.3 — KV route contract, Router lookup and server-side sync/rebuild (built; edge deploy pending)
 
 **Status: contract, Worker lookup, real KV namespace `SITES`
-(`26478f2dbf904bc0ab15cd358b68e206`), binding and live round-trip verified on the deployed
-Worker. No control-plane write endpoint is wired yet.**
+(`26478f2dbf904bc0ab15cd358b68e206`), binding and live Worker round-trip verified. The
+server-side sync endpoint and KV rebuild CLI/runbook are built and unit-tested; the Edge
+Function is not deployed and the dashboard does not invoke it yet (staging/Step 4.4).**
 
 Shipped:
 
 - [x] `supabase/functions/_shared/cloudflare/site-route.ts` — `site:<hostname>` key,
       `SiteRouteRecord`/`SiteRouteInput`, `buildSiteRoute` (published+active only, UUID and
       hostname validation, normalization), `parseSiteRoute` (fail closed), `serialize`,
-      `syncSiteRoute` (idempotent write/delete), `deleteSiteRoute`
+      `syncSiteRoute` (idempotent write/delete), `deleteSiteRoute`,
+      `isSiteHostUnderRoot` (one-level root validation)
+- [x] `supabase/functions/_shared/env.ts` — required `CLOUDFLARE_SITES_KV_NAMESPACE_ID`
+      added to the validated server config; `.env.example` placeholders extended
+- [x] Cloudflare client — `putKvValue`, `deleteKvValue`, cursor-paginated `listKvKeys`
+      (repeated-cursor/page-cap/shape failure, limit 10–1000 validation, token redaction),
+      plus raw text body support; KV store adapter `kv-store.ts`
+- [x] `site-route-sync.ts` (`syncSiteRoutesForSite`) rejects cross-site/organization rows
+      and hostnames outside the configured root before any KV write;
+      `site-route-rebuild.ts` (`planSiteRouteRebuild`, `applySiteRouteRebuildPlan`,
+      `runSiteRouteRebuild`) plans deterministic puts/deletes for `site:` keys only
+- [x] `supabase/functions/sync-site-route/` — `handler.ts` (POST `{siteId}`, Bearer token,
+      strict content-type/body-size/JSON-shape checks, static errors, `no-store`,
+      `nosniff`, exact-origin CORS), `gateway.ts` (anon key + caller token only, RLS-scoped
+      site/subdomain reads, `is_org_admin` RBAC, response shape validation, timeout),
+      `index.ts` (Deno entry; logs variable names only on config error)
 - [x] Router Worker reads the `SITES` KV binding; missing/malformed routes return `404`, a
       valid route returns the clearly marked “route is active” placeholder, KV errors
       return `503`, and no binding keeps the Step 3.2a scaffold response
 - [x] KV namespace `SITES` created and bound in `wrangler.toml`; live verification through
       the deployed Worker: put → `200` placeholder, delete → `404`
-- [x] Tests: 19 site-route tests + 4 Router KV tests (in-memory KV; no network); full Worker
-      suite now 38 tests
-- [x] Docs updated
+- [x] `scripts/rebuild-site-routes.mjs` + `pnpm rebuild:kv` (dry-run default) /
+      `pnpm rebuild:kv:apply` (explicit approval gate); paginated service-role REST
+      snapshot, fail-closed validation, prints only mode/counts/key names; runbook in
+      `docs/RUNBOOKS.md`
+- [x] Tests: 19 site-route tests, 4 Router KV tests, KV store, rebuild planner/runner,
+      sync handler, sync gateway, and expanded Cloudflare client tests (KV put/delete/list,
+      pagination, malformed responses, limit validation, token redaction); full unit suite
+      31 files / 370 tests; full Worker suite 38 tests; all network calls mocked
+- [x] Docs updated (`README`, `AGENTS`, `docs/ARCHITECTURE`, `docs/PROGRESS`,
+      `docs/REPORT`, `docs/ROADMAP`, `docs/RUNBOOKS`, `supabase/README`)
+
+Design notes:
+
+- **No `service_role` in the Edge Function:** `sync-site-route` uses the public anon key
+  plus the caller's access token, so RLS and `is_org_admin` are the authorization boundary.
+  Only the operator-only rebuild CLI reads `SUPABASE_SERVICE_ROLE_KEY` server-side from the
+  git-ignored env; it never prints it.
+- **Fail closed before writing:** both the sync path and the planner validate row shapes,
+  site/organization integrity and that every hostname is one level under
+  `CLOUDFLARE_SITES_ROOT_DOMAIN`; any mismatch aborts before the first KV call. Keys
+  outside the `site:` prefix are never touched.
+- **No DNS API call:** routes are derived from Postgres rows; the wildcard route and
+  existing DNS were reused. `src/` never imports `supabase/functions/**`.
+- **Local Edge Runtime disabled:** `supabase/config.toml` keeps `[edge_runtime] enabled =
+false` (Windows container flakiness); the function is tested with mocked dependencies.
 
 Known gaps / next:
 
-- No Edge Function endpoint writes KV yet; `syncSiteRoute` is ready for the server path.
-  Until then KV stays empty (unknown hosts → 404) unless seeded by an approved admin script.
-- KV rebuild/repair runbook from Postgres is not written yet.
+- `sync-site-route` is not deployed to a hosted Supabase project and the dashboard does not
+  call it after site/subdomain mutations yet; live KV stays empty until an approved
+  `pnpm rebuild:kv:apply`. End-to-end HTTP invocation and retry wiring belong to staging
+  integration (Step 4.4).
+- Step 3.3 Worker release pipeline (PR dry-run, protected deploy, health check, rollback)
+  remains pending.
 - R2 artefact serving is Phase 5.
 
 ## Next steps (planned)
 
 - **Step 3.3 — Worker release pipeline**: PR dry-run, protected deploy, health check,
   version capture and rollback.
-- **Step 4.3 remainder — server-side KV sync endpoint**: Edge Function/Worker that calls
-  `syncSiteRoute` on site publish / subdomain activate/disable/release, plus KV rebuild
-  runbook and end-to-end test.
+- **Step 4.4 — Serving integration and limit audit**: deploy/wire `sync-site-route` in
+  staging, full create → publish → serve → disable flow, concurrency proof for plan limits,
+  reconciliation checks, docs.
 - **Phase 5+**: content ingestion/R2, build plane, deployments, custom domains, dashboard
   completion, hardening, billing (Phase 11) and launch.
-- **Step 3.2b/3.3** remain gated on Cloudflare account/zone approval.
+- Hosted Cloudflare/Supabase resources beyond the approved Step 3.2b resources and local
+  stack remain gated on explicit approval.
 
 Planned planes (control, build, serving) and their open questions are tracked in
 [docs/ARCHITECTURE.md](ARCHITECTURE.md).

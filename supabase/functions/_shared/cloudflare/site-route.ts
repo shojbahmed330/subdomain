@@ -30,11 +30,13 @@ export interface SiteRouteInput {
   readonly updatedAt: string;
 }
 
+/** Read binding used by the Router Worker. */
 export interface SiteRouteKv {
   get(key: string): Promise<string | null>;
 }
 
-export interface SiteRouteKvWrite extends SiteRouteKv {
+/** Write operations used by the server-side sync path. */
+export interface SiteRouteKvWrite {
   put(key: string, value: string): Promise<void>;
   delete(key: string): Promise<void>;
 }
@@ -44,8 +46,28 @@ function normaliseHostname(hostname: string): string | null {
   return HOSTNAME.test(normalised) ? normalised : null;
 }
 
+/** Normalises a one-level hostname (trim, lower-case, drop trailing dot) or null. */
+export function normaliseSiteHostname(hostname: string): string | null {
+  return normaliseHostname(hostname);
+}
+
 export function siteRouteKey(hostname: string): string {
   return `${SITE_ROUTE_KEY_PREFIX}${hostname.trim().toLowerCase().replace(/\.$/, '')}`;
+}
+
+/**
+ * True when `hostname` is a normalised one-level subdomain of `rootDomain`
+ * (e.g. `shop.livocal.tech` under `livocal.tech`). Nested labels, a different
+ * root and malformed names all return false.
+ */
+export function isSiteHostUnderRoot(hostname: string, rootDomain: string): boolean {
+  const normalisedHost = normaliseHostname(hostname);
+  const normalisedRoot = rootDomain.trim().toLowerCase().replace(/\.$/, '');
+  if (normalisedHost === null || !HOSTNAME.test(normalisedRoot)) return false;
+  const suffix = `.${normalisedRoot}`;
+  if (!normalisedHost.endsWith(suffix)) return false;
+  const label = normalisedHost.slice(0, -suffix.length);
+  return label.length > 0 && !label.includes('.');
 }
 
 /**

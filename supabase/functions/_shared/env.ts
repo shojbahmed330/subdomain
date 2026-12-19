@@ -17,6 +17,7 @@ export const SERVER_ENV_VARIABLES = [
   'CLOUDFLARE_ACCOUNT_ID',
   'CLOUDFLARE_ZONE_ID',
   'CLOUDFLARE_SITES_ROOT_DOMAIN',
+  'CLOUDFLARE_SITES_KV_NAMESPACE_ID',
 ] as const;
 
 export type ServerEnvVariable = (typeof SERVER_ENV_VARIABLES)[number];
@@ -50,6 +51,7 @@ export const serverEnvSchema = z.object({
   CLOUDFLARE_ACCOUNT_ID: cloudflareIdSchema,
   CLOUDFLARE_ZONE_ID: cloudflareIdSchema,
   CLOUDFLARE_SITES_ROOT_DOMAIN: sitesRootDomainSchema,
+  CLOUDFLARE_SITES_KV_NAMESPACE_ID: cloudflareIdSchema,
 });
 
 export interface ServerEnvIssue {
@@ -65,6 +67,8 @@ export interface CloudflareServerConfig {
   /** Cloudflare zone id for the customer-sites root domain (normally 32-character hex). */
   readonly zoneId: string;
   readonly sitesRootDomain: string;
+  /** KV namespace bound to the Router Worker as `SITES` (identifier, not a secret). */
+  readonly sitesKvNamespaceId: string;
 }
 
 export type ServerEnvResult =
@@ -122,6 +126,7 @@ export function readServerEnv(
     accountId: parsed.data.CLOUDFLARE_ACCOUNT_ID,
     zoneId: parsed.data.CLOUDFLARE_ZONE_ID,
     sitesRootDomain: parsed.data.CLOUDFLARE_SITES_ROOT_DOMAIN,
+    sitesKvNamespaceId: parsed.data.CLOUDFLARE_SITES_KV_NAMESPACE_ID,
   });
 
   return { ok: true, config };

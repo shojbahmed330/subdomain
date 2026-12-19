@@ -12,6 +12,7 @@ const VALID_SOURCE = {
   CLOUDFLARE_ACCOUNT_ID: 'a'.repeat(32),
   CLOUDFLARE_ZONE_ID: 'b'.repeat(32),
   CLOUDFLARE_SITES_ROOT_DOMAIN: 'livocal.tech',
+  CLOUDFLARE_SITES_KV_NAMESPACE_ID: 'c'.repeat(32),
 } as const;
 
 function issueFor(result: ReturnType<typeof readServerEnv>, variable: string): string | undefined {
@@ -46,11 +47,13 @@ describe('server-side Cloudflare env validation', () => {
       accountId: VALID_SOURCE.CLOUDFLARE_ACCOUNT_ID,
       zoneId: VALID_SOURCE.CLOUDFLARE_ZONE_ID,
       sitesRootDomain: 'livocal.tech',
+      sitesKvNamespaceId: VALID_SOURCE.CLOUDFLARE_SITES_KV_NAMESPACE_ID,
     });
     expect(Object.isFrozen(result.config)).toBe(true);
     expect(Object.keys(result.config).sort()).toEqual([
       'accountId',
       'apiToken',
+      'sitesKvNamespaceId',
       'sitesRootDomain',
       'zoneId',
     ]);
@@ -74,6 +77,7 @@ describe('server-side Cloudflare env validation', () => {
       accountId: VALID_SOURCE.CLOUDFLARE_ACCOUNT_ID,
       zoneId: VALID_SOURCE.CLOUDFLARE_ZONE_ID,
       sitesRootDomain: 'livocal.tech',
+      sitesKvNamespaceId: VALID_SOURCE.CLOUDFLARE_SITES_KV_NAMESPACE_ID,
     });
     expect(Object.isFrozen(config)).toBe(true);
   });
@@ -178,6 +182,22 @@ describe('server-side Cloudflare env validation', () => {
     expect(issueFor(spaced, 'CLOUDFLARE_ZONE_ID')).toMatch(/whitespace/);
   });
 
+  it('requires a non-empty sites KV namespace id without whitespace', () => {
+    const missing = readServerEnv({
+      ...VALID_SOURCE,
+      CLOUDFLARE_SITES_KV_NAMESPACE_ID: undefined,
+    });
+    expect(missing.ok).toBe(false);
+    expect(issueFor(missing, 'CLOUDFLARE_SITES_KV_NAMESPACE_ID')).toMatch(/required/);
+
+    const spaced = readServerEnv({
+      ...VALID_SOURCE,
+      CLOUDFLARE_SITES_KV_NAMESPACE_ID: 'namespace id',
+    });
+    expect(spaced.ok).toBe(false);
+    expect(issueFor(spaced, 'CLOUDFLARE_SITES_KV_NAMESPACE_ID')).toMatch(/whitespace/);
+  });
+
   it('does not copy unrelated environment variables into the config', () => {
     const result = readServerEnv({ ...VALID_SOURCE, VITE_SUPABASE_ANON_KEY: 'public', OTHER: 'x' });
     expect(result.ok).toBe(true);
@@ -185,6 +205,7 @@ describe('server-side Cloudflare env validation', () => {
     expect(Object.keys(result.config).sort()).toEqual([
       'accountId',
       'apiToken',
+      'sitesKvNamespaceId',
       'sitesRootDomain',
       'zoneId',
     ]);

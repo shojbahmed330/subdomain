@@ -321,4 +321,187 @@ describe('CloudflareClient', () => {
       codes: [],
     });
   });
+
+  it('putKvValue writes a raw text value to the account-scoped KV values endpoint', async () => {
+    const namespaceId = 'c'.repeat(32);
+    const key = 'site:myshop.livocal.tech';
+    const value = JSON.stringify({ status: 'active', hostname: 'myshop.livocal.tech' });
+    const mock = fetchMock();
+    mock.mockResolvedValue(successEnvelope({ id: 'kv-value-1' }));
+
+    await createClient().putKvValue(namespaceId, key, value);
+
+    const { url, init } = callAt(mock);
+    expect(url).toBe(
+      `${CLOUDFLARE_API_BASE_URL}/accounts/${ACCOUNT_ID}/storage/kv/namespaces/${namespaceId}/values/${encodeURIComponent(key)}`,
+    );
+    expect(init.method).toBe('PUT');
+    expect(header(init, 'Authorization')).toBe(`Bearer ${API_TOKEN}`);
+    expect(header(init, 'Content-Type')).toBe('text/plain; charset=utf-8');
+    expect(init.body).toBe(value);
+    expect(value).not.toContain(API_TOKEN);
+  });
+
+  it('deleteKvValue sends DELETE to the KV value endpoint and accepts a null result', async () => {
+    const namespaceId = 'c'.repeat(32);
+    const key = 'site:myshop.livocal.tech';
+    const mock = fetchMock();
+    mock.mockResolvedValue(successEnvelope(null));
+
+    await createClient().deleteKvValue(namespaceId, key);
+
+    const { url, init } = callAt(mock);
+    expect(url).toBe(
+      `${CLOUDFLARE_API_BASE_URL}/accounts/${ACCOUNT_ID}/storage/kv/namespaces/${namespaceId}/values/${encodeURIComponent(key)}`,
+    );
+    expect(init.method).toBe('DELETE');
+    expect(header(init, 'Authorization')).toBe(`Bearer ${API_TOKEN}`);
+    expect(init.body).toBeUndefined();
+  });
+
+  it('rejects empty KV namespace ids or keys before making a request', async () => {
+    const mock = fetchMock();
+    const client = createClient();
+
+    await expect(client.putKvValue('   ', 'key', 'value')).rejects.toThrow(TypeError);
+    await expect(client.putKvValue('ns-id', '', 'value')).rejects.toThrow(TypeError);
+    await expect(client.deleteKvValue('ns id', 'key')).rejects.toThrow(TypeError);
+    await expect(client.deleteKvValue('ns-id', '')).rejects.toThrow(TypeError);
+    expect(mock).not.toHaveBeenCalled();
+  });
+
+  it('maps a Cloudflare error on a KV write and still redacts the token', async () => {
+    const mock = fetchMock();
+    mock.mockResolvedValue(
+      jsonResponse(
+        {
+          success: false,
+          errors: [{ code: 10000, message: `Authentication error for ${API_TOKEN}` }],
+          messages: [],
+          result: null,
+        },
+        403,
+      ),
+    );
+
+    let caught: unknown;
+    try {
+      await createClient().putKvValue('c'.repeat(32), 'site:myshop.livocal.tech', '{}');
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(CloudflareApiError);
+    const apiError = caught as CloudflareApiError;
+    expect(apiError.status).toBe(403);
+    expect(apiError.codes).toEqual([10000]);
+    expect(apiError.message).toContain('[redacted]');
+    expect(apiError.message).not.toContain(API_TOKEN);
+  });
+
+  it('listKvKeys follows result_info.cursor pages and returns names only', async () => {
+    const namespaceId = 'c'.repeat(32);
+    const mock = fetchMock();
+    mock.mockResolvedValueOnce(
+      jsonResponse({
+        success: true,
+        errors: [],
+        messages: [],
+        result: [{ name: 'site:a.livocal.tech' }, { name: 'site:b.livocal.tech' }],
+        result_info: { count: 2, cursor: 'next-page' },
+      }),
+    );
+    mock.mockResolvedValueOnce(
+      jsonResponse({
+        success: true,
+        errors: [],
+        messages: [],
+        result: [{ name: 'site:c.livocal.tech' }],
+        result_info: { count: 1 },
+      }),
+    );
+
+    await expect(
+      createClient().listKvKeys(namespaceId, { prefix: 'site:', limit: 100 }),
+    ).resolves.toEqual(['site:a.livocal.tech', 'site:b.livocal.tech', 'site:c.livocal.tech']);
+    expect(mock).toHaveBeenCalledTimes(2);
+
+    const first = new URL(callAt(mock, 0).url);
+    expect(`${first.origin}${first.pathname}`).toBe(
+      `${CLOUDFLARE_API_BASE_URL}/accounts/${ACCOUNT_ID}/storage/kv/namespaces/${namespaceId}/keys`,
+    );
+    expect(first.searchParams.get('prefix')).toBe('site:');
+    expect(first.searchParams.get('limit')).toBe('100');
+    expect(first.searchParams.get('cursor')).toBeNull();
+    expect(header(callAt(mock, 0).init, 'Authorization')).toBe(`Bearer ${API_TOKEN}`);
+    expect(header(callAt(mock, 0).init, 'Accept')).toBe('application/json');
+    expect(callAt(mock, 0).init.method).toBe('GET');
+
+    const second = new URL(callAt(mock, 1).url);
+    expect(second.searchParams.get('cursor')).toBe('next-page');
+  });
+
+  it('rejects invalid KV list limits before making a request', async () => {
+    const mock = fetchMock();
+    const client = createClient();
+
+    await expect(client.listKvKeys('ns-id', { limit: 0 })).rejects.toThrow(TypeError);
+    await expect(client.listKvKeys('ns-id', { limit: 9 })).rejects.toThrow(TypeError);
+    await expect(client.listKvKeys('ns-id', { limit: 1001 })).rejects.toThrow(TypeError);
+    await expect(client.listKvKeys('ns-id', { limit: 10.5 })).rejects.toThrow(TypeError);
+    await expect(client.listKvKeys('  ', {})).rejects.toThrow(TypeError);
+    expect(mock).not.toHaveBeenCalled();
+  });
+
+  it('rejects malformed KV key listings and repeated cursors, and redacts errors', async () => {
+    const namespaceId = 'c'.repeat(32);
+    const mock = fetchMock();
+    mock.mockResolvedValueOnce(
+      jsonResponse({ success: true, errors: [], messages: [], result: { name: 'not-an-array' } }),
+    );
+    await expect(createClient().listKvKeys(namespaceId)).rejects.toMatchObject({
+      name: 'CloudflareApiError',
+      status: 200,
+    });
+
+    mock.mockResolvedValueOnce(
+      jsonResponse({ success: true, errors: [], messages: [], result: [{ name: '' }] }),
+    );
+    await expect(createClient().listKvKeys(namespaceId)).rejects.toMatchObject({
+      name: 'CloudflareApiError',
+    });
+
+    mock.mockResolvedValueOnce(
+      jsonResponse({
+        success: true,
+        errors: [],
+        messages: [],
+        result: [{ name: 'site:a.livocal.tech' }],
+        result_info: { cursor: 'same-cursor' },
+      }),
+    );
+    mock.mockResolvedValueOnce(
+      jsonResponse({
+        success: true,
+        errors: [],
+        messages: [],
+        result: [{ name: 'site:b.livocal.tech' }],
+        result_info: { cursor: 'same-cursor' },
+      }),
+    );
+    await expect(createClient().listKvKeys(namespaceId)).rejects.toThrow(/repeated KV cursor/);
+
+    mock.mockResolvedValueOnce(
+      jsonResponse(
+        {
+          success: false,
+          errors: [{ code: 10000, message: `list failed for ${API_TOKEN}` }],
+          messages: [],
+          result: null,
+        },
+        403,
+      ),
+    );
+    await expect(createClient().listKvKeys(namespaceId)).rejects.toThrow(/\[redacted\]/);
+  });
 });

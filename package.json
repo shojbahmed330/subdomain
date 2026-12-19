@@ -27,6 +27,8 @@
     "supabase:types": "supabase gen types typescript --schema public > src/types/database.ts && prettier --write src/types/database.ts",
     "verify:rls": "node scripts/verify-rls.mjs",
     "verify:tenancy": "node scripts/verify-tenancy-rls.mjs",
+    "rebuild:kv": "node --env-file-if-exists=.env.local scripts/rebuild-site-routes.mjs",
+    "rebuild:kv:apply": "node --env-file-if-exists=.env.local scripts/rebuild-site-routes.mjs --apply",
     "worker:dry-run": "wrangler deploy --dry-run --outdir dist-worker",
     "check": "pnpm run typecheck && pnpm run lint && pnpm run format:check && pnpm run test && pnpm run build"
   },

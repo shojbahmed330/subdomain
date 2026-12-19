@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildSiteRoute,
   deleteSiteRoute,
+  isSiteHostUnderRoot,
   parseSiteRoute,
   serializeSiteRoute,
   siteRouteKey,
@@ -25,6 +26,21 @@ const INPUT: SiteRouteInput = {
 describe('siteRouteKey', () => {
   it('namespaces the hostname', () => {
     expect(siteRouteKey('myshop.livocal.tech')).toBe('site:myshop.livocal.tech');
+  });
+});
+
+describe('isSiteHostUnderRoot', () => {
+  it.each([
+    ['one label under the root', 'myshop.livocal.tech', 'livocal.tech', true],
+    ['normalised whitespace/case', ' MyShop.Livocal.Tech. ', 'LIVOCAL.TECH', true],
+    ['the apex itself', 'livocal.tech', 'livocal.tech', false],
+    ['nested labels', 'a.myshop.livocal.tech', 'livocal.tech', false],
+    ['a different root', 'myshop.example.com', 'livocal.tech', false],
+    ['a suffix trick', 'myshop.notlivocal.tech', 'livocal.tech', false],
+    ['an empty label', '.livocal.tech', 'livocal.tech', false],
+    ['an invalid root', 'myshop.livocal.tech', 'not a root', false],
+  ])('%s', (_label, hostname, rootDomain, expected) => {
+    expect(isSiteHostUnderRoot(hostname, rootDomain)).toBe(expected);
   });
 });
 
@@ -95,7 +111,6 @@ describe('sync/deleteSiteRoute', () => {
     const map = new Map<string, string>();
     return {
       map,
-      get: (key) => Promise.resolve(map.get(key) ?? null),
       put: (key, value) => {
         map.set(key, value);
         return Promise.resolve();

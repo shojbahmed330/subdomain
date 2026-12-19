@@ -8,12 +8,14 @@ Multi-tenant SaaS for publishing customer websites on their own subdomains
 > root domain and the dashboard origin both come from validated environment
 > configuration, so renaming the product or moving domains is a config change only.
 
-## Status: Phase 4 complete through 4.3 (Step 3.2b Router Worker deployed on `livocal.tech`)
+## Status: Phase 4 through Step 4.3 built (Router Worker deployed on `livocal.tech`; sync endpoint staging wiring pending)
 
 Phase 1 (Steps 1.1-1.4) and Phase 2 (Steps 2.1-2.4) are complete. Phase 3 is complete
 through Step 3.2b: the Router Worker is deployed on the `livocal.tech` zone with the
 `*.livocal.tech/*` route and the `SITES` KV binding (Step 3.3 release pipeline pending).
-Phase 4 has started:
+Phase 4 has started (Steps 4.1-4.2 done; Step 4.3's shared contract, Router lookup, real
+`SITES` namespace, server-side sync Edge Function and KV rebuild CLI are built and
+unit-tested; end-to-end client invocation and hosted deployment are pending staging):
 
 - **Control plane (1.2, 2.1):** `supabase/` local config, `profiles`, `organizations`,
   `organization_members`, `invitations`, `platform_admins`, signup triggers, strict RLS
@@ -53,17 +55,22 @@ Phase 4 has started:
   `/dashboard/sites` and `/dashboard/sites/:siteId`: owners/admins create sites, reserve a
   one-level subdomain under `VITE_SITES_ROOT_DOMAIN`, and release a subdomain; members read
   only. **No site content, upload, deployment or serving path exists yet.**
-- **KV route contract (4.3, provisioned):** `supabase/functions/_shared/cloudflare/site-route.ts`
+- **KV route contract + server-side sync (4.3):** `supabase/functions/_shared/cloudflare/site-route.ts`
   defines the `site:<hostname>` record, validation, serialization and idempotent
   write/delete helpers; the deployed Router Worker reads the `SITES` KV binding and returns
   `404` for missing/invalid routes or a clearly marked “route is active” placeholder.
   Only published+active pairs produce routes. KV namespace `SITES`
-  (`26478f2dbf904bc0ab15cd358b68e206`) exists and is bound; the server-side write endpoint is
-  still pending, so KV stays empty until wired.
+  (`26478f2dbf904bc0ab15cd358b68e206`) exists and is bound. The `sync-site-route` Edge
+  Function (Bearer user token, RLS + `is_org_admin`, no `service_role`, hostname egress
+  check against the configured root) and `pnpm rebuild:kv` / `pnpm rebuild:kv:apply`
+  repair CLI are built and covered by mocked unit tests. **Not yet wired end-to-end:**
+  the function is not deployed, the dashboard does not invoke it yet and live KV is still
+  empty until an approved rebuild apply. **Server-side only:** never write KV from the
+  browser.
 - **Not built yet:** site content/uploads, deploys, custom domains, billing/payments
-  (Phase 11), deployed Workers, DNS records, real Cloudflare R2/KV bindings and hosted
-  Supabase deployment. **No demo data, charts, counters or success messages** — nothing is
-  faked.
+  (Phase 11), R2 buckets, the Worker release pipeline (Step 3.3), hosted Supabase
+  project/Edge Function deployment and dashboard invocation of the route sync endpoint.
+  **No demo data, charts, counters or success messages** — nothing is faked.
 - A full local Supabase stack (Docker) is required for database work **and for
   `pnpm test:e2e`**; see [Supabase local development](#supabase-local-development).
 
@@ -100,26 +107,28 @@ instead of showing a blank page.
 
 ## Scripts
 
-| Script                 | What it does                                                     |
-| ---------------------- | ---------------------------------------------------------------- |
-| `pnpm dev`             | Vite dev server on port 5173 (strict port)                       |
-| `pnpm build`           | Production build to `dist/` (`typecheck` is separate)            |
-| `pnpm preview`         | Serve the production build locally                               |
-| `pnpm typecheck`       | `tsc --noEmit` over app, tests and tooling configs               |
-| `pnpm lint`            | ESLint with `--max-warnings 0`                                   |
-| `pnpm format`          | Prettier write                                                   |
-| `pnpm format:check`    | Prettier check (used by CI)                                      |
-| `pnpm test`            | Vitest unit/integration tests (jsdom + Testing Library)          |
-| `pnpm test:e2e`        | Playwright browser tests (starts its own dev server)             |
-| `pnpm supabase:start`  | Start the local Supabase stack (Docker)                          |
-| `pnpm supabase:stop`   | Stop the local stack                                             |
-| `pnpm supabase:status` | Show local URLs and keys                                         |
-| `pnpm supabase:reset`  | Re-apply all migrations to a clean local database                |
-| `pnpm supabase:types`  | Regenerate `src/types/database.ts` and format it                 |
-| `pnpm verify:rls`      | Prove profile RLS isolation against the running local stack      |
-| `pnpm verify:tenancy`  | Prove tenancy RLS + RBAC (orgs, members, invitations) against it |
-| `pnpm worker:dry-run`  | Bundle the Router Worker locally with Wrangler (no deploy)       |
-| `pnpm check`           | `typecheck` → `lint` → `format:check` → `test` → `build`         |
+| Script                  | What it does                                                     |
+| ----------------------- | ---------------------------------------------------------------- |
+| `pnpm dev`              | Vite dev server on port 5173 (strict port)                       |
+| `pnpm build`            | Production build to `dist/` (`typecheck` is separate)            |
+| `pnpm preview`          | Serve the production build locally                               |
+| `pnpm typecheck`        | `tsc --noEmit` over app, tests and tooling configs               |
+| `pnpm lint`             | ESLint with `--max-warnings 0`                                   |
+| `pnpm format`           | Prettier write                                                   |
+| `pnpm format:check`     | Prettier check (used by CI)                                      |
+| `pnpm test`             | Vitest unit/integration tests (jsdom + Testing Library)          |
+| `pnpm test:e2e`         | Playwright browser tests (starts its own dev server)             |
+| `pnpm supabase:start`   | Start the local Supabase stack (Docker)                          |
+| `pnpm supabase:stop`    | Stop the local stack                                             |
+| `pnpm supabase:status`  | Show local URLs and keys                                         |
+| `pnpm supabase:reset`   | Re-apply all migrations to a clean local database                |
+| `pnpm supabase:types`   | Regenerate `src/types/database.ts` and format it                 |
+| `pnpm verify:rls`       | Prove profile RLS isolation against the running local stack      |
+| `pnpm verify:tenancy`   | Prove tenancy RLS + RBAC (orgs, members, invitations) against it |
+| `pnpm rebuild:kv`       | Dry-run KV route rebuild/repair from Postgres (no KV writes)     |
+| `pnpm rebuild:kv:apply` | Apply the KV route rebuild plan (explicit approval gate)         |
+| `pnpm worker:dry-run`   | Bundle the Router Worker locally with Wrangler (no deploy)       |
+| `pnpm check`            | `typecheck` → `lint` → `format:check` → `test` → `build`         |
 
 `pnpm test:e2e` needs browsers once: `pnpm exec playwright install chromium`.
 `pnpm verify:rls` is **not** part of `pnpm check` because it requires Docker and a running
@@ -448,45 +457,87 @@ main.tsx → App → ErrorBoundary → AppConfigProvider → AppProviders
   nested, duplicate and reserved labels. No DNS record or Worker route is created per subdomain.
 - The KV route contract lives in `supabase/functions/_shared/cloudflare/site-route.ts`:
   `site:<hostname>` records are written only for a published site with an active subdomain,
-  and deleted when either condition stops holding. The Router Worker reads an optional
-  `SITES` KV binding; missing/invalid routes return `404`. The real KV namespace/binding is
-  not created yet (approval gate).
+  and deleted when either condition stops holding. The Router Worker reads the `SITES` KV
+  binding; missing/invalid routes return `404`. The namespace (`SITES`,
+  `26478f2dbf904bc0ab15cd358b68e206`) is created and bound. Routes are written/deleted only
+  server-side: the `sync-site-route` Edge Function and the operator rebuild CLI
+  (`pnpm rebuild:kv` dry-run / `pnpm rebuild:kv:apply`) derive every value from Postgres
+  and reject hostnames outside the configured root domain. The dashboard does not call the
+  sync endpoint yet; that wiring is pending staging integration (Step 4.4).
 
-## Cloudflare (server-side foundation and Router Worker scaffold)
+## Cloudflare (server-side foundation, Router Worker and KV sync)
 
 Step 3.1 adds the server-side foundation. Step 3.2a adds the Router Worker source and local
 dry-run. Step 3.2b deploys the Worker to the `livocal.tech` zone with the
-`*.livocal.tech/*` route and creates the `SITES` KV namespace. Tests and CI never make a
-real Cloudflare API request; deployment is a manual, approved step.
+`*.livocal.tech/*` route and creates the `SITES` KV namespace. Step 4.3 adds the
+server-side `sync-site-route` Edge Function and the KV rebuild CLI/runbook. Tests and CI
+never make a real Cloudflare API request; deployment and KV `--apply` are manual, approved
+steps.
 
 **Server-side credentials** — these are read by Edge Functions / Workers through
 `process.env`, validated with Zod in `supabase/functions/_shared/env.ts`, and must **never**
 use a `VITE_` prefix or be imported into `src/` (ESLint `no-restricted-imports` plus a unit
 test enforce the boundary):
 
-| Variable                       | Rule                                                                      |
-| ------------------------------ | ------------------------------------------------------------------------- |
-| `CLOUDFLARE_API_TOKEN`         | scoped API token; non-empty, no whitespace, must not start with `Bearer ` |
-| `CLOUDFLARE_ACCOUNT_ID`        | non-empty id, no whitespace (Cloudflare ids are normally 32-char hex)     |
-| `CLOUDFLARE_ZONE_ID`           | non-empty zone id, no whitespace                                          |
-| `CLOUDFLARE_SITES_ROOT_DOMAIN` | bare hostname (server-side copy of `VITE_SITES_ROOT_DOMAIN`)              |
+| Variable                           | Rule                                                                          |
+| ---------------------------------- | ----------------------------------------------------------------------------- |
+| `CLOUDFLARE_API_TOKEN`             | scoped API token; non-empty, no whitespace, must not start with `Bearer `     |
+| `CLOUDFLARE_ACCOUNT_ID`            | non-empty id, no whitespace (Cloudflare ids are normally 32-char hex)         |
+| `CLOUDFLARE_ZONE_ID`               | non-empty zone id, no whitespace                                              |
+| `CLOUDFLARE_SITES_ROOT_DOMAIN`     | bare hostname (server-side copy of `VITE_SITES_ROOT_DOMAIN`)                  |
+| `CLOUDFLARE_SITES_KV_NAMESPACE_ID` | KV namespace bound to the Router Worker as `SITES` (identifier, not a secret) |
 
 Set them for **deployed** Edge Functions with
-`supabase secrets set CLOUDFLARE_API_TOKEN=... CLOUDFLARE_ACCOUNT_ID=... CLOUDFLARE_ZONE_ID=... CLOUDFLARE_SITES_ROOT_DOMAIN=...`,
-and for **local** development in a git-ignored env file. `.env.example` contains commented
+`supabase secrets set CLOUDFLARE_API_TOKEN=... CLOUDFLARE_ACCOUNT_ID=... CLOUDFLARE_ZONE_ID=... CLOUDFLARE_SITES_ROOT_DOMAIN=... CLOUDFLARE_SITES_KV_NAMESPACE_ID=...`,
+and for **local** development in a git-ignored env file. `.env.example` contains empty
 placeholders marked "SERVER-SIDE ONLY"; never commit real values. Validation errors name
 the failing variable and rule, never the value.
 
+`DASHBOARD_URL` (origin only) is the CORS allow-list for `sync-site-route`; empty or
+invalid rejects browser cross-origin calls. The operator rebuild CLI additionally reads
+`SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` from the server-side environment (never
+`VITE_`, never in the Edge Function, never in browser code or CI). See
+[docs/RUNBOOKS.md](docs/RUNBOOKS.md).
+
 **Cloudflare API client** — `supabase/functions/_shared/cloudflare/client.ts`
 (framework-agnostic, no Supabase imports, reusable from Workers later) takes the validated
-config and exposes `verifyToken`, `getZone`, `listDnsRecords`, `createDnsRecord`,
-`updateDnsRecord`, `deleteDnsRecord`. It calls `https://api.cloudflare.com/client/v4`,
-sends `Authorization: Bearer <token>` and JSON, parses Cloudflare's
-`{ success, errors, messages, result }` envelope, throws typed `CloudflareApiError`
-(status + error codes/messages) or `CloudflareRequestError` (timeout/network), aborts
-requests after 10 seconds by default, and never logs or includes the token in errors
-(error text is redacted if Cloudflare ever echoes it). Unit tests mock `fetch`; no real
-network calls are made.
+config and exposes DNS/zone methods (`verifyToken`, `getZone`, `listDnsRecords`,
+`createDnsRecord`, `updateDnsRecord`, `deleteDnsRecord`) plus KV methods `putKvValue`,
+`deleteKvValue` and paginated `listKvKeys` (cursor loop with repeated-cursor/page-cap
+fail-closed checks, names only). It calls `https://api.cloudflare.com/client/v4`, sends
+`Authorization: Bearer <token>`, parses Cloudflare's `{ success, errors, messages, result }`
+envelope, throws typed `CloudflareApiError` (status + error codes/messages) or
+`CloudflareRequestError` (timeout/network), aborts requests after 10 seconds by default,
+and never logs or includes the token in errors (error text is redacted if Cloudflare ever
+echoes it). Unit tests mock `fetch`; no real network calls are made.
+
+**KV route sync Edge Function (`sync-site-route`)** — `supabase/functions/sync-site-route/`
+contains the HTTP handler, Supabase gateway and Deno `serve` entry. A caller POSTs
+`{ "siteId": "<uuid>" }` with their Supabase user access token (`Authorization: Bearer`)
+and the anon `apikey`; CORS is restricted to the exact `DASHBOARD_URL` origin when set.
+The gateway uses only the public anon key plus the caller's token (no `service_role`), so
+RLS applies; it verifies the token via `/auth/v1/user`, loads the site and subdomains with
+the caller's token, and requires `is_org_admin`. The handler validates method, JSON
+content type, body size and shape, then calls `syncSiteRoutesForSite` to write or delete
+`site:<hostname>` keys derived only from database rows. Hostnames outside
+`CLOUDFLARE_SITES_ROOT_DOMAIN` or rows that fail site/organization integrity abort before
+any write. Responses are static JSON errors (400/401/403/404/405/413/415/500/502/503) with
+`Cache-Control: no-store` and `X-Content-Type-Options: nosniff`, never leaking tokens,
+organization ids or Cloudflare details. Local Edge Runtime is disabled in
+`supabase/config.toml`, so the function is covered by mocked unit tests and has **not been
+deployed or invoked from the dashboard yet** (pending staging/Step 4.4).
+
+**KV rebuild CLI (`scripts/rebuild-site-routes.mjs`)** — operator-only repair tool built
+on the shared planner/applier. It reads every `sites` row and every `subdomains` row from
+Postgres via the server-side service-role key, lists existing `site:` keys (paginated) in
+the configured namespace, validates row shapes, site/organization integrity and the
+configured root domain, then plans a `put` for every published site + active subdomain and
+a `delete` for every other `site:` key. Keys outside the `site:` prefix are never touched.
+`pnpm rebuild:kv` is the default dry-run (reads only, no KV writes); `pnpm rebuild:kv:apply`
+requires explicit approval of the target account/namespace. Applying is idempotent and
+safe to re-run after a partial failure. Output shows only mode, counts and key names — no
+values, tokens or keys. Full procedure and rollback in
+[docs/RUNBOOKS.md](docs/RUNBOOKS.md).
 
 **Router Worker** — `workers/router/src/router.ts` contains the pure request handler: it
 normalises the `Host` header, accepts only one-level `<label>.<root>` hosts, rejects the
@@ -592,15 +643,20 @@ merging" and select the `ci` check.
 - [Roadmap](docs/ROADMAP.md) — completed work, remaining phases, step-by-step plan and gates
 - [Progress log](docs/PROGRESS.md) — what each step shipped and what is next
 - [Full project report](docs/REPORT.md) — consolidated record of all completed steps, decisions and evidence
+- [Runbooks](docs/RUNBOOKS.md) — KV route rebuild/repair and `sync-site-route` operational procedures
 
 ## Security notes
 
 - `.env*` is git-ignored except `.env.example`; no secrets are committed.
 - Only `VITE_`-prefixed values reach the client, and all of them are validated.
 - Cloudflare credentials (`CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`,
-  `CLOUDFLARE_ZONE_ID`, `CLOUDFLARE_SITES_ROOT_DOMAIN`) are server-side only. They live in
-  `process.env` for Edge Functions/Workers, never in `VITE_` variables or `src/`, and are
-  never committed (`.env.example` has commented placeholders only).
+  `CLOUDFLARE_ZONE_ID`, `CLOUDFLARE_SITES_ROOT_DOMAIN`, `CLOUDFLARE_SITES_KV_NAMESPACE_ID`)
+  are server-side only. They live in `process.env` for Edge Functions/Workers, never in
+  `VITE_` variables or `src/`, and are never committed (`.env.example` has empty
+  placeholders only). The `sync-site-route` Edge Function uses the anon key plus the
+  caller's token, never `service_role`. The operator-only KV rebuild CLI reads
+  `SUPABASE_SERVICE_ROLE_KEY` server-side from the git-ignored env file and never prints,
+  logs or commits it.
 - The browser client only ever uses the **public anon/publishable key**. `service_role`
   (legacy JWT role) and `sb_secret_` keys are rejected by the env schema before startup.
 - Tenant isolation is enforced by **Postgres RLS**, verified by `pnpm verify:rls` and
@@ -618,6 +674,8 @@ merging" and select the `ci` check.
   analytics or session-replay tools.
 - `platform_admins` has no RLS policies and no privileges for `anon`/`authenticated`;
   never query it from the browser.
-- Tenant schema, RBAC, organization/team UI, sites/subdomains and plan-limit enforcement
-  are BUILT (Steps 2.1-2.4 and 4.1-4.2). Site content, uploads, deployments, custom domains,
-  Cloudflare resources and billing are PLANNED for later phases.
+- Tenant schema, RBAC, organization/team UI, sites/subdomains, plan-limit enforcement,
+  the Router Worker and the server-side KV route sync/rebuild path are BUILT (Steps
+  2.1-2.4, 3.1-3.2b and 4.1-4.3). Site content, uploads, deployments, custom domains, R2
+  storage, hosted deployment and billing are PLANNED for later phases; dashboard
+  invocation of route sync is pending staging integration.

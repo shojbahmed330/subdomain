@@ -108,8 +108,9 @@ Every completion report must include:
   static messages (never raw Postgres text), and no site content/serving path exists yet.
   KV routes use only the shared `site-route.ts` contract/key (`site:<hostname>`) and must be
   written/deleted server-side (never from the browser); only a published site with an active
-  subdomain is routable. No real KV namespace/binding may be created or committed without
-  approval.
+  subdomain is routable. Every hostname written to KV must be one level under the configured
+  server-side root domain; mismatch fails closed before any write. New Cloudflare KV
+  namespaces/bindings require explicit approval.
 - Plans, limits and audit rules: all plan limit checks must go through
   `public.check_plan_limit(org_id, limit_key, current_count)` (and `get_plan_limit` for
   display); never hardcode limit numbers in application code — read the `plans` /
@@ -124,15 +125,15 @@ Every completion report must include:
   only be changed by service_role, trusted SQL, or a future billing RPC. Payment code
   (Stripe/bKash/Nagad) is out of scope until Phase 11.
 - Cloudflare rules (Phase 3+): Cloudflare credentials (`CLOUDFLARE_API_TOKEN`,
-  `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_ZONE_ID`, `CLOUDFLARE_SITES_ROOT_DOMAIN`) are
-  server-side only — never prefix them with `VITE_`, never read them in `src/`, never
-  commit them (`.env.example` is a template with empty placeholders only; local values go
-  in git-ignored `.env.local`, Wrangler dev secrets in git-ignored `.dev.vars*`, and
-  `supabase secrets set` for deployed Edge Functions). Never paste a token into chat or a
-  commit; if a secret lands in a tracked file, remove it before pushing and rotate the
-  credential. Server-side
-  Edge Function code lives in `supabase/functions/_shared/` and must never be imported from
-  `src/` (ESLint `no-restricted-imports` + `tests/unit/cloudflare/import-boundary.test.ts`).
+  `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_ZONE_ID`, `CLOUDFLARE_SITES_ROOT_DOMAIN`,
+  `CLOUDFLARE_SITES_KV_NAMESPACE_ID`) are server-side only — never prefix them with `VITE_`,
+  never read them in `src/`, never commit them (`.env.example` is a template with empty
+  placeholders only; local values go in git-ignored `.env.local`, Wrangler dev secrets in
+  git-ignored `.dev.vars*`, and `supabase secrets set` for deployed Edge Functions). Never
+  paste a token into chat or a commit; if a secret lands in a tracked file, remove it before
+  pushing and rotate the credential. Server-side Edge Function code lives in
+  `supabase/functions/_shared/` (and `supabase/functions/<name>/`) and must never be imported
+  from `src/` (ESLint `no-restricted-imports` + `tests/unit/cloudflare/import-boundary.test.ts`).
   Never log the Cloudflare API token or include it in error messages/stack traces; the
   client redacts it. Unit tests must mock `fetch` — no real Cloudflare API calls in tests,
   scripts or CI. Approved Step 3.2b resources in `wrangler.toml`: `name =
@@ -141,6 +142,18 @@ Every completion report must include:
   `SITES = 26478f2dbf904bc0ab15cd358b68e206` (an identifier, not a secret). Account/zone
   ids and the API token must never be committed; new DNS/Worker/R2/KV resources still
   require explicit approval.
+- KV sync/rebuild rules (Step 4.3+): `sync-site-route` is the server-side write path; it
+  uses the anon key plus the caller's Supabase access token and RLS/`is_org_admin` only —
+  never `service_role`, never a Cloudflare secret in the response or logs, and it must
+  reject cross-site/organization rows or hostnames outside the configured root domain
+  before any KV write. The operator-only rebuild CLI (`scripts/rebuild-site-routes.mjs`)
+  is the only script allowed to read `SUPABASE_SERVICE_ROLE_KEY` (from the server-side,
+  git-ignored env; never printed, logged, committed or used in browser/Edge Function/CI/tests).
+  `pnpm rebuild:kv` is the default read-only dry run; `pnpm rebuild:kv:apply` requires
+  explicit human approval of the exact Supabase target, Cloudflare account and KV
+  namespace. The rebuild prints only mode, counts and `site:` key names; keys outside the
+  `site:` prefix are never modified; no per-subdomain DNS calls. See
+  `docs/RUNBOOKS.md`.
 - Router Worker rules (Step 3.2+): the Worker accepts only one-level `<label>.<root>`
   hosts, rejects apex/nested/invalid/reserved/punycode labels, fails closed when
   `SITES_ROOT_DOMAIN` is missing/invalid, never echoes request hosts or secrets, and never
