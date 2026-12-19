@@ -367,6 +367,96 @@ export class CloudflareClient {
   }
 
   /**
+   * GET /accounts/{account_id}/storage/kv/namespaces/{namespace_id}/values/{key}
+   * Returns the raw stored text, an empty string for an empty value, or null when
+   * the key does not exist (HTTP 404). The value is never logged.
+   */
+  async getKvValue(namespaceId: string, key: string): Promise<string | null> {
+    return this.requestKvValueText(this.kvValuesPath(namespaceId, key));
+  }
+
+  private async requestKvValueText(path: string): Promise<string | null> {
+    const url = new URL(`${this.baseUrl}${path}`);
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => {
+      controller.abort();
+    }, this.timeoutMs);
+    const fetchImplementation: typeof fetch =
+      this.fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
+
+    let response: Response;
+    try {
+      response = await fetchImplementation(url.toString(), {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${this.apiToken}`,
+          Accept: 'text/plain',
+        },
+        signal: controller.signal,
+      });
+    } catch (error) {
+      if (controller.signal.aborted) {
+        throw new CloudflareRequestError(
+          'timeout',
+          `Cloudflare API request timed out after ${this.timeoutMs}ms`,
+        );
+      }
+      const name = error instanceof Error ? error.name : '';
+      if (name === 'AbortError' || name === 'TimeoutError') {
+        throw new CloudflareRequestError(
+          'timeout',
+          `Cloudflare API request timed out after ${this.timeoutMs}ms`,
+        );
+      }
+      throw new CloudflareRequestError(
+        'network',
+        'Unable to reach the Cloudflare API. Please try again.',
+      );
+    } finally {
+      clearTimeout(timeoutId);
+    }
+
+    if (response.status === 404) {
+      return null;
+    }
+    if (response.status === 200) {
+      try {
+        return await response.text();
+      } catch {
+        throw new CloudflareApiError('Cloudflare API returned an unexpected response (HTTP 200)', {
+          status: 200,
+        });
+      }
+    }
+
+    let payload: unknown;
+    try {
+      payload = await response.json();
+    } catch {
+      payload = undefined;
+    }
+    if (!isRawCloudflareEnvelope(payload)) {
+      throw new CloudflareApiError(
+        `Cloudflare API returned an unexpected response (HTTP ${response.status})`,
+        { status: response.status },
+      );
+    }
+
+    const errors = parseErrorDetails(payload.errors).map((error) => ({
+      code: error.code,
+      message: this.redactToken(error.message),
+    }));
+    const detail =
+      errors.length > 0
+        ? errors.map((error) => `${error.code}: ${error.message}`).join('; ')
+        : `HTTP ${response.status}`;
+    throw new CloudflareApiError(`Cloudflare API error (${response.status}): ${detail}`, {
+      status: response.status,
+      errors,
+    });
+  }
+
+  /**
    * PUT /accounts/{account_id}/storage/kv/namespaces/{namespace_id}/values/{key}
    * Writes the value as a raw text body (no JSON encoding) and never logs it.
    */

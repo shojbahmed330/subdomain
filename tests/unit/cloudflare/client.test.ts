@@ -31,6 +31,15 @@ function jsonResponse(body: unknown, status = 200): Response {
   } as unknown as Response;
 }
 
+function textResponse(body: string, status = 200): Response {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    text: () => Promise.resolve(body),
+    json: () => Promise.reject(new SyntaxError('Unexpected token')),
+  } as unknown as Response;
+}
+
 function successEnvelope<T>(result: T, status = 200): Response {
   const envelope: CloudflareResponse<T> = {
     success: true,
@@ -503,5 +512,154 @@ describe('CloudflareClient', () => {
       ),
     );
     await expect(createClient().listKvKeys(namespaceId)).rejects.toThrow(/\[redacted\]/);
+  });
+
+  it('getKvValue returns raw value text for an existing key', async () => {
+    const namespaceId = 'c'.repeat(32);
+    const key = 'site:myshop.livocal.tech';
+    const value = JSON.stringify({ status: 'active', hostname: 'myshop.livocal.tech' });
+    const mock = fetchMock();
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
+    mock.mockResolvedValue(textResponse(value));
+
+    const result = await createClient().getKvValue(namespaceId, key);
+
+    expect(result).toBe(value);
+    const { url, init } = callAt(mock);
+    expect(url).toBe(
+      `${CLOUDFLARE_API_BASE_URL}/accounts/${ACCOUNT_ID}/storage/kv/namespaces/${namespaceId}/values/${encodeURIComponent(key)}`,
+    );
+    expect(init.method).toBe('GET');
+    expect(header(init, 'Authorization')).toBe(`Bearer ${API_TOKEN}`);
+    expect(url).not.toContain(API_TOKEN);
+    expect(log).not.toHaveBeenCalled();
+    expect(warn).not.toHaveBeenCalled();
+    expect(errorLog).not.toHaveBeenCalled();
+  });
+
+  it('getKvValue returns an empty string for an existing empty value', async () => {
+    const mock = fetchMock();
+    mock.mockResolvedValue(textResponse(''));
+
+    await expect(
+      createClient().getKvValue('c'.repeat(32), 'site:empty.livocal.tech'),
+    ).resolves.toBe('');
+  });
+
+  it('getKvValue returns null for a missing key (HTTP 404)', async () => {
+    const namespaceId = 'c'.repeat(32);
+    const key = 'site:missing.livocal.tech';
+    const mock = fetchMock();
+    mock.mockResolvedValue(textResponse('', 404));
+
+    await expect(createClient().getKvValue(namespaceId, key)).resolves.toBeNull();
+    const { url, init } = callAt(mock);
+    expect(url).toBe(
+      `${CLOUDFLARE_API_BASE_URL}/accounts/${ACCOUNT_ID}/storage/kv/namespaces/${namespaceId}/values/${encodeURIComponent(key)}`,
+    );
+    expect(init.method).toBe('GET');
+    expect(header(init, 'Authorization')).toBe(`Bearer ${API_TOKEN}`);
+  });
+
+  it('getKvValue throws CloudflareApiError with the token redacted on API error', async () => {
+    const mock = fetchMock();
+    mock.mockResolvedValue(
+      jsonResponse(
+        {
+          success: false,
+          errors: [{ code: 10009, message: `Missing key for ${API_TOKEN}` }],
+          messages: [],
+          result: null,
+        },
+        403,
+      ),
+    );
+
+    let caught: unknown;
+    try {
+      await createClient().getKvValue('c'.repeat(32), 'site:myshop.livocal.tech');
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(CloudflareApiError);
+    const apiError = caught as CloudflareApiError;
+    expect(apiError.status).toBe(403);
+    expect(apiError.codes).toEqual([10009]);
+    expect(apiError.message).toContain('[redacted]');
+    expect(apiError.message).not.toContain(API_TOKEN);
+    expect(apiError.errors[0]?.message).not.toContain(API_TOKEN);
+    expect(apiError.stack ?? '').not.toContain(API_TOKEN);
+  });
+
+  it('getKvValue throws CloudflareApiError for an unreadable non-2xx response', async () => {
+    const mock = fetchMock();
+    mock.mockResolvedValue({
+      ok: false,
+      status: 502,
+      text: () => Promise.resolve(''),
+      json: () => Promise.reject(new SyntaxError('Unexpected token <')),
+    } as unknown as Response);
+
+    await expect(
+      createClient().getKvValue('c'.repeat(32), 'site:myshop.livocal.tech'),
+    ).rejects.toMatchObject({
+      name: 'CloudflareApiError',
+      status: 502,
+      codes: [],
+    });
+  });
+
+  it('getKvValue rejects an empty key and a whitespace namespace id', async () => {
+    const mock = fetchMock();
+    const client = createClient();
+
+    await expect(client.getKvValue('   ', 'site:myshop.livocal.tech')).rejects.toThrow(TypeError);
+    await expect(client.getKvValue('ns-id', '')).rejects.toThrow(TypeError);
+    expect(mock).not.toHaveBeenCalled();
+  });
+
+  it('getKvValue maps timeout and network failures to CloudflareRequestError', async () => {
+    const mock = fetchMock();
+    mock.mockImplementationOnce(
+      (_input: RequestInfo | URL, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            reject(new DOMException('The operation was aborted.', 'AbortError'));
+          });
+        }),
+    );
+
+    let caughtTimeout: unknown;
+    try {
+      await createClient({ timeoutMs: 25 }).getKvValue('c'.repeat(32), 'site:myshop.livocal.tech');
+    } catch (error) {
+      caughtTimeout = error;
+    }
+
+    expect(caughtTimeout).toBeInstanceOf(CloudflareRequestError);
+    const timeoutError = caughtTimeout as CloudflareRequestError;
+    expect(timeoutError.kind).toBe('timeout');
+    expect(timeoutError.message).toContain('timed out after 25ms');
+    expect(timeoutError.message).not.toContain(API_TOKEN);
+    expect(timeoutError.stack ?? '').not.toContain(API_TOKEN);
+    expect(callAt(mock, 0).init.signal?.aborted).toBe(true);
+
+    mock.mockRejectedValueOnce(new TypeError('fetch failed'));
+    let caughtNetwork: unknown;
+    try {
+      await createClient().getKvValue('c'.repeat(32), 'site:myshop.livocal.tech');
+    } catch (error) {
+      caughtNetwork = error;
+    }
+
+    expect(caughtNetwork).toBeInstanceOf(CloudflareRequestError);
+    const networkError = caughtNetwork as CloudflareRequestError;
+    expect(networkError.kind).toBe('network');
+    expect(networkError.message).toBe('Unable to reach the Cloudflare API. Please try again.');
+    expect(networkError.message).not.toContain(API_TOKEN);
+    expect(networkError.stack ?? '').not.toContain(API_TOKEN);
   });
 });
