@@ -64,16 +64,18 @@ The repository already has a working rhythm. Every step keeps it:
 
 ### 2.1 Completed phases
 
-| Phase                  | Scope                                                                                                                          | Status   | Evidence                                                                                       |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------ | -------- | ---------------------------------------------------------------------------------------------- |
-| Phase 1, Steps 1.1–1.4 | Vite/React/TypeScript foundation, design tokens, Supabase `profiles` + RLS, email auth, protected dashboard, GitHub Actions CI | **DONE** | 13 RLS checks, auth e2e, green CI; commits `c5566ca` … `2bddc9e`                               |
-| Phase 2, Step 2.1      | Organizations, memberships, invitations, `platform_admins`, DB-enforced RBAC, personal organization on signup                  | **DONE** | Migration `20261215090000_create_tenancy.sql`, 51 initial tenancy checks                       |
-| Phase 2, Step 2.2      | Organization switcher, team page, invitation acceptance RPC + public invitation page                                           | **DONE** | Migration `20261215120000_add_accept_invitation_rpc.sql`, 66 tenancy checks                    |
-| Phase 2, Step 2.3      | Dashboard shell context, organization-scoped overview, permission-aware navigation                                             | **DONE** | 20 unit files / 193 tests, 26 e2e tests at that step                                           |
-| Phase 2, Step 2.4      | Plans, plan limits, organization plan columns, audit log + seven audit triggers, `check_plan_limit` / `get_plan_limit`         | **DONE** | Migration `20261215130000_add_plans_limits_audit.sql`, 107 tenancy checks                      |
-| Phase 3, Step 3.1      | Server-side Cloudflare env validation, framework-agnostic API client, `wrangler.toml` scaffold, import boundary, mocked tests  | **DONE** | Commit `fe10941`; 3 files / 27 new unit tests                                                  |
-| Phase 3, Step 3.2a     | Router Worker source, host validation, health/placeholder, Wrangler devDependency + dry-run, 15 Node unit tests                | **DONE** | `workers/router/`, `tests/unit/worker/router.test.ts`, `pnpm worker:dry-run`                   |
-| Phase 4, Steps 4.1–4.2 | Sites/subdomains schema, RLS, plan-limit triggers, audit, sites API + list/detail UI, 38 unit + 1 e2e test                     | **DONE** | Migration `20261215140000_add_sites_subdomains.sql`; 133 tenancy checks; `src/features/sites/` |
+| Phase                  | Scope                                                                                                                               | Status      | Evidence                                                                                       |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ----------- | ---------------------------------------------------------------------------------------------- |
+| Phase 1, Steps 1.1–1.4 | Vite/React/TypeScript foundation, design tokens, Supabase `profiles` + RLS, email auth, protected dashboard, GitHub Actions CI      | **DONE**    | 13 RLS checks, auth e2e, green CI; commits `c5566ca` … `2bddc9e`                               |
+| Phase 2, Step 2.1      | Organizations, memberships, invitations, `platform_admins`, DB-enforced RBAC, personal organization on signup                       | **DONE**    | Migration `20261215090000_create_tenancy.sql`, 51 initial tenancy checks                       |
+| Phase 2, Step 2.2      | Organization switcher, team page, invitation acceptance RPC + public invitation page                                                | **DONE**    | Migration `20261215120000_add_accept_invitation_rpc.sql`, 66 tenancy checks                    |
+| Phase 2, Step 2.3      | Dashboard shell context, organization-scoped overview, permission-aware navigation                                                  | **DONE**    | 20 unit files / 193 tests, 26 e2e tests at that step                                           |
+| Phase 2, Step 2.4      | Plans, plan limits, organization plan columns, audit log + seven audit triggers, `check_plan_limit` / `get_plan_limit`              | **DONE**    | Migration `20261215130000_add_plans_limits_audit.sql`, 107 tenancy checks                      |
+| Phase 3, Step 3.1      | Server-side Cloudflare env validation, framework-agnostic API client, `wrangler.toml` scaffold, import boundary, mocked tests       | **DONE**    | Commit `fe10941`; 3 files / 27 new unit tests                                                  |
+| Phase 3, Step 3.2a     | Router Worker source, host validation, health/placeholder, Wrangler devDependency + dry-run, 15 Node unit tests                     | **DONE**    | `workers/router/`, `tests/unit/worker/router.test.ts`, `pnpm worker:dry-run`                   |
+| Phase 3, Step 3.2b     | Router Worker deployed on `livocal.tech`, `*.livocal.tech/*` route, `SITES` KV namespace created/bound, 38 worker tests, live smoke | **DONE**    | `wrangler.toml`, live health 200 / unknown 404 / KV round-trip                                 |
+| Phase 4, Steps 4.1–4.2 | Sites/subdomains schema, RLS, plan-limit triggers, audit, sites API + list/detail UI, 38 unit + 1 e2e test                          | **DONE**    | Migration `20261215140000_add_sites_subdomains.sql`; 133 tenancy checks; `src/features/sites/` |
+| Phase 4, Step 4.3      | KV route contract + provisioned `SITES` namespace + Router lookup (server-side write endpoint still pending)                        | **PARTIAL** | `supabase/functions/_shared/cloudflare/site-route.ts`; KV write through API not wired yet      |
 
 ### 2.2 What exists in the repository today
 
@@ -167,18 +169,18 @@ Invariants for every remaining phase:
 
 ## 4. Phase overview
 
-| Phase                                  | Outcome                                                    | Status                                                  | Depends on | Approval gate                                   |
-| -------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------------- | ---------- | ----------------------------------------------- |
-| 3. Cloudflare base                     | Wildcard DNS, Router Worker, deploy pipeline               | **3.1–3.2a DONE; 3.2b–3.3 PLANNED**                     | 3.1        | **GATE** for real DNS/Worker resources          |
-| 4. Sites, subdomains, serving metadata | Tenant sites + reserved subdomains, KV routing             | **4.1–4.2 DONE; 4.3 local DONE; real KV/serving GATED** | 3.2, 2.4   | DB only; staging resources gated                |
-| 5. Content ingestion and R2 storage    | Upload, validate and store static artefacts                | **PLANNED**                                             | 4.x        | **GATE** for R2 bucket                          |
-| 6. Build plane                         | GitHub connect, isolated builds, artefacts                 | **PLANNED**                                             | 5.x        | **DECISION + GATE** for queue/containers        |
-| 7. Deployments and rollback            | Versioned deploys, status, rollback, history               | **PLANNED**                                             | 6.x        | No new external resource                        |
-| 8. Custom domains                      | Connect, verify, certify and route customer domains        | **PLANNED**                                             | 3.2, 7.x   | **DECISION + GATE** for TLS/Cloudflare for SaaS |
-| 9. Dashboard completion                | Sites/Domains/Deploys screens, real overview, audit viewer | **PLANNED**                                             | 4.x–8.x    | No new external resource                        |
-| 10. Security and operations hardening  | Abuse limits, headers, monitoring, backups, admin tooling  | **PLANNED**                                             | 9.x        | **GATE** for production monitoring              |
-| 11. Billing and plans                  | Paid subscriptions, plan changes, invoices, entitlements   | **PLANNED**                                             | 9.x        | **DECISION + GATE** for payment provider        |
-| 12. Production launch                  | Hosted Supabase, production Cloudflare, release, on-call   | **PLANNED**                                             | 10.x, 11.x | **GATE** for every production resource          |
+| Phase                                  | Outcome                                                    | Status                                                        | Depends on | Approval gate                                   |
+| -------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------- | ---------- | ----------------------------------------------- |
+| 3. Cloudflare base                     | Wildcard DNS, Router Worker, deploy pipeline               | **3.1–3.2b DONE; 3.3 PLANNED**                                | 3.1        | **GATE** for production release pipeline        |
+| 4. Sites, subdomains, serving metadata | Tenant sites + reserved subdomains, KV routing             | **4.1–4.2 DONE; 4.3 KV+REST lookup DONE; write path pending** | 3.2, 2.4   | Server-side write endpoint gated                |
+| 5. Content ingestion and R2 storage    | Upload, validate and store static artefacts                | **PLANNED**                                                   | 4.x        | **GATE** for R2 bucket                          |
+| 6. Build plane                         | GitHub connect, isolated builds, artefacts                 | **PLANNED**                                                   | 5.x        | **DECISION + GATE** for queue/containers        |
+| 7. Deployments and rollback            | Versioned deploys, status, rollback, history               | **PLANNED**                                                   | 6.x        | No new external resource                        |
+| 8. Custom domains                      | Connect, verify, certify and route customer domains        | **PLANNED**                                                   | 3.2, 7.x   | **DECISION + GATE** for TLS/Cloudflare for SaaS |
+| 9. Dashboard completion                | Sites/Domains/Deploys screens, real overview, audit viewer | **PLANNED**                                                   | 4.x–8.x    | No new external resource                        |
+| 10. Security and operations hardening  | Abuse limits, headers, monitoring, backups, admin tooling  | **PLANNED**                                                   | 9.x        | **GATE** for production monitoring              |
+| 11. Billing and plans                  | Paid subscriptions, plan changes, invoices, entitlements   | **PLANNED**                                                   | 9.x        | **DECISION + GATE** for payment provider        |
+| 12. Production launch                  | Hosted Supabase, production Cloudflare, release, on-call   | **PLANNED**                                                   | 10.x, 11.x | **GATE** for every production resource          |
 
 Recommended order is top-to-bottom. Billing is deliberately late (Phase 11) so payment
 provider, tax and currency decisions do not block the serving/build core.
@@ -200,58 +202,26 @@ Shipped: `workers/router/src/router.ts` + `index.ts`, `wrangler.toml` main entry
 `wrangler` `4.173.1` devDependency, `worker:dry-run` script, 15 Node unit tests for host
 parsing/health/placeholder/404/405/503, docs. No real Cloudflare resource exists.
 
-### Step 3.2b — Wildcard DNS and Router Worker deploy (GATE; not started)
+### Step 3.2b — Router Worker deploy and route (DONE)
 
-**Goal:** prove the serving edge exists and can identify a one-level subdomain before any
-site data exists.
+**Delivered 2026-12-19 on the `livocal.tech` zone (explicitly approved):**
 
-**Prerequisites / gates**
+- [x] `wrangler.toml`: `name = "subdomain-workers"`, `workers_dev = false`, var
+      `SITES_ROOT_DOMAIN = "livocal.tech"`, route `*.livocal.tech/*` (`zone_name =
+livocal.tech`), KV binding `SITES`. No account/zone id or token is committed.
+- [x] Worker deployed; the zone already had proxied `*.livocal.tech`, apex and `www` A
+      records pointing at an unreachable origin (522), so **no new DNS record was created**
+      — the proxied wildcard is sufficient for routes. `app`/`api`/`www` are reserved in the
+      Worker and need no records yet.
+- [x] 38 Worker unit tests pass; `pnpm check` green; live smoke: health `200`
+      `{"ok":true,"service":"router","status":"ok"}`, unknown and reserved hosts `404`,
+      KV write → `200` placeholder, KV delete → `404`.
+- [x] Rollback: `wrangler deploy` of the previous version (or `wrangler delete` + removing
+      the route); KV namespace `SITES` (`26478f2dbf904bc0ab15cd358b68e206`) can be deleted
+      with `wrangler kv namespace delete`.
 
-- Cloudflare account and the sites root zone are available.
-- API token scopes approved for the exact actions used: zone read, DNS edit, Workers routes
-  edit (least privilege; no account-wide token).
-- Explicit approval to create the wildcard/`app`/`api`/`www` DNS records and the Worker route
-  in a staging zone.
-
-**Work**
-
-1. Add `wrangler` as a devDependency (first Worker source exists now) and decide the final
-   layout: keep root `wrangler.toml` with `workers/router/src`, or split into
-   `workers/router/wrangler.toml`. Document the choice.
-2. Create the Router Worker source (no customer code execution):
-   - parse `Host`, lowercase it, strip the port;
-   - accept only `<label>.<root>` with a valid DNS label (1–63 chars, no leading/trailing
-     hyphen, no nested labels);
-   - reserve `app`, `api`, `www`, `admin`, `mail` and similar infrastructure names;
-   - return a clear `404` for unknown hosts, a `200` health response for an internal path,
-     and a placeholder “no site published yet” response for a valid subdomain until KV
-     exists;
-   - no secrets in code, no token in responses/logs.
-3. Add unit tests for host parsing, reserved names, nested-subdomain rejection, unknown host
-   and health response; add a Wrangler dry-run check for the bundle.
-4. Apply the documented DNS plan in the approved staging zone:
-   - `*` `AAAA` `100::`, proxied;
-   - explicit `app`, `api`, `www` records for their endpoints;
-   - route `*.<root>/*` to the Router Worker.
-     Use the existing client only through a one-off approved script or dashboard action; never
-     commit credentials.
-5. Verify externally: DNS answers, Worker route hit, unknown-host 404, one-level-only
-   certificate behaviour, no per-subdomain DNS record created.
-6. Document rollback (delete route/records) and monthly cost implications.
-
-**Acceptance**
-
-- [ ] Router Worker unit tests and dry-run pass; `pnpm check` still green.
-- [ ] Wildcard DNS resolves through the Worker in the approved staging zone.
-- [ ] `foo.<root>` reaches the Worker; `a.b.<root>` is rejected; unknown/reserved hosts do
-      not serve customer content.
-- [ ] No credential, account id or zone id is committed.
-- [ ] No DNS record is created per subdomain.
-- [ ] Docs list the exact resources created, their rollback and the approval reference.
-
-**Risks:** proxied `100::` behaves as a placeholder only when the Worker route is active;
-route/record ordering can briefly expose the placeholder origin. Apply with a maintenance
-window and verify immediately.
+**Known gaps:** R2 content serving (Phase 5); the apex (`livocal.tech`) is not routed and
+still returns `522` from the old origin; release pipeline is Step 3.3.
 
 ### Step 3.3 — Worker deployment pipeline and environment separation
 
@@ -345,36 +315,38 @@ Shipped: `src/features/sites/` schemas/API, `/dashboard/sites` list/create, site
 subdomain reserve/release, plan-limit error mapping, 38 unit tests and a Playwright flow.
 Members are read-only; no fake counts or site content.
 
-### Step 4.3 — KV provisioning and Router Worker lookup (local contract DONE; real KV GATED)
+### Step 4.3 — KV provisioning and Router Worker lookup (KV + lookup DONE; write path pending)
 
 **Goal:** make a new subdomain routable without a DNS API call.
 
-**Local contract and Worker lookup — DONE**
+**Done**
 
 - [x] Shared `site-route.ts`: `site:<hostname>` key; record
       `{organizationId, siteId, hostname, status:'active', artifactPrefix|null, updatedAt}`;
       validation, serialization, idempotent `syncSiteRoute` write/delete.
-- [x] Router Worker reads an optional `SITES` KV binding: missing/malformed → `404`, valid
-      active → clearly marked placeholder, KV error → `503`; no binding keeps the Step 3.2a
-      scaffold.
+- [x] Router Worker reads the `SITES` KV binding: missing/malformed → `404`, valid active →
+      clearly marked placeholder, KV error → `503`; no binding keeps the Step 3.2a scaffold.
 - [x] 19 site-route tests + 4 Router KV tests with an in-memory KV; `pnpm worker:dry-run`.
-- [x] `wrangler.toml` documents the future binding with no real namespace id.
+- [x] KV namespace `SITES` created (`26478f2dbf904bc0ab15cd358b68e206`) and bound to the
+      deployed Router Worker; live round-trip verified (put → `200` placeholder, delete →
+      `404`).
+- [x] Cache control: every Worker response is `Cache-Control: no-store`; no stale routing.
 
 **Still gated / next**
 
-- [ ] Create/choose a staging KV namespace and bind it to the Router Worker.
 - [ ] Wire the server-side sync path (Edge Function/Worker) to call `syncSiteRoute` on
       create/activate/disable/delete; idempotent retries, never a client write.
 - [ ] Serve the published artefact from R2 (Phase 5) instead of the placeholder.
-- [ ] Cache policy/invalidation and staging smoke test against the real binding.
+- [ ] Repair/rebuild script that reseeds KV from Postgres (and a runbook).
 
 **Acceptance**
 
-- [ ] Creating a subdomain writes KV without any Cloudflare DNS call (gated).
-- [ ] Publishing/disable/delete updates or removes KV and changes Worker behaviour (gated).
-- [x] Unknown/disabled/malformed hosts do not serve content (Worker logic tested).
+- [ ] Creating a subdomain writes KV without any Cloudflare DNS call (needs write path).
+- [ ] Publishing/disable/delete updates or removes KV and changes Worker behaviour (needs
+      write path).
+- [x] Unknown/disabled/malformed hosts do not serve content (Worker logic tested; 404 live).
 - [x] KV values contain no secrets or customer document data (validated record shape).
-- [ ] Rollback/repair path for a real KV namespace documented and exercised (gated).
+- [x] KV namespace rollback explained (delete namespace / redeploy previous binding).
 
 ### Step 4.4 — Serving integration and limit audit
 
@@ -739,18 +711,19 @@ These are the next concrete units after this roadmap is approved:
 1. **Step 3.2a — Router Worker source + tests (no real resources) — DONE.**
    `workers/router/`, Wrangler devDependency, dry-run and 15 unit tests shipped without
    creating anything in Cloudflare.
-2. **Step 3.2b — Staging DNS + Worker route (GATE).**
-   Apply the wildcard/`app`/`api`/`www` plan in the approved staging zone, deploy the route,
-   verify externally, document rollback.
+2. **Step 3.2b — Router Worker deploy + route — DONE.**
+   Deployed `subdomain-workers` to `livocal.tech` with `*.livocal.tech/*` route and the
+   `SITES` KV binding; live health/404/KV round-trip verified. DNS was reused (existing
+   proxied wildcard), no record created.
 3. **Step 3.3 — Worker release pipeline.**
    PR dry-run, protected deploy, health check, version capture, rollback.
 4. **Step 4.1 — Sites/subdomains schema, RLS and plan limits — DONE.**
    Migration, generated types, 133 tenancy checks, site/subdomain audit actions.
 5. **Step 4.2 — Site/subdomain API and Sites page — DONE.**
    Create/list/detail, reserve/release, reserved-name and plan-limit UX, e2e.
-6. **Step 4.3 — KV provisioning and Router lookup.**
-   Local contract, Router lookup and in-memory tests are done; real KV namespace, write
-   endpoint and staging smoke test are gated on approved infrastructure.
+6. **Step 4.3 — KV provisioning and Router lookup — KV + lookup DONE; write path pending.**
+   Namespace provisioned and bound; Worker lookup verified live. Still to do: server-side
+   write endpoint calling `syncSiteRoute`, KV rebuild runbook and a smoke test.
 
 After these six, stop and review before uploads/builds (Phase 5–6).
 

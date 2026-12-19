@@ -142,7 +142,7 @@ describe('handleRouterRequest', () => {
     await expect(response.json()).resolves.toEqual({
       ok: true,
       service: 'router',
-      status: 'scaffold',
+      status: 'ok',
     });
   });
 

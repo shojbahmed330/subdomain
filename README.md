@@ -8,10 +8,12 @@ Multi-tenant SaaS for publishing customer websites on their own subdomains
 > root domain and the dashboard origin both come from validated environment
 > configuration, so renaming the product or moving domains is a config change only.
 
-## Status: Phase 4, Steps 4.1-4.3 (4.3 local contract; real KV gated)
+## Status: Phase 4 complete through 4.3 (Step 3.2b Router Worker deployed on `livocal.tech`)
 
-Phase 1 (Steps 1.1-1.4) and Phase 2 (Steps 2.1-2.4) are complete. Phase 3 is at Step 3.2a
-(Worker source only; real DNS/route still gated). Phase 4 has started:
+Phase 1 (Steps 1.1-1.4) and Phase 2 (Steps 2.1-2.4) are complete. Phase 3 is complete
+through Step 3.2b: the Router Worker is deployed on the `livocal.tech` zone with the
+`*.livocal.tech/*` route and the `SITES` KV binding (Step 3.3 release pipeline pending).
+Phase 4 has started:
 
 - **Control plane (1.2, 2.1):** `supabase/` local config, `profiles`, `organizations`,
   `organization_members`, `invitations`, `platform_admins`, signup triggers, strict RLS
@@ -37,13 +39,13 @@ Phase 1 (Steps 1.1-1.4) and Phase 2 (Steps 2.1-2.4) are complete. Phase 3 is at 
 - **Cloudflare base (3.1):** server-side environment validation
   (`supabase/functions/_shared/env.ts`), a framework-agnostic Cloudflare API client
   (`supabase/functions/_shared/cloudflare/client.ts`) with mocked tests, a root
-  `wrangler.toml` scaffold and an ESLint import boundary keeping server-side code out of
-  `src/`. **No real Cloudflare resources, DNS records, Workers or API calls exist yet.**
-- **Router Worker scaffold (3.2a):** `workers/router/src/` parses a one-level subdomain
-  under `SITES_ROOT_DOMAIN`, rejects nested/reserved/invalid hosts and returns a health or
-  clearly marked placeholder response. Wrangler is now a devDependency and
-  `pnpm worker:dry-run` builds the Worker locally. **No Worker is deployed, no route or DNS
-  record exists yet** — those are Step 3.2b behind explicit approval.
+  `wrangler.toml` and an ESLint import boundary keeping server-side code out of `src/`.
+  **Built and verified with mocked tests; tests and CI never call the real API.**
+- **Router Worker (3.2a/3.2b):** `workers/router/src/` parses a one-level subdomain under
+  `SITES_ROOT_DOMAIN`, rejects nested/reserved/invalid hosts, reads the `SITES` KV route
+  and returns health, placeholder or `404` responses. **Deployed** as `subdomain-workers`
+  on the `livocal.tech` zone with the `*.livocal.tech/*` route and the `SITES` KV binding;
+  `pnpm worker:dry-run` still builds the bundle locally.
 - **Sites and subdomains (4.1-4.2):** new `sites` and `subdomains` tables with RLS,
   DB-enforced plan limits (free: 1 website / 1 subdomain) under a per-organization advisory
   lock, immutable creator/organization fields, reserved-label and one-level hostname checks,
@@ -51,12 +53,13 @@ Phase 1 (Steps 1.1-1.4) and Phase 2 (Steps 2.1-2.4) are complete. Phase 3 is at 
   `/dashboard/sites` and `/dashboard/sites/:siteId`: owners/admins create sites, reserve a
   one-level subdomain under `VITE_SITES_ROOT_DOMAIN`, and release a subdomain; members read
   only. **No site content, upload, deployment or serving path exists yet.**
-- **KV route contract (4.3, local part):** `supabase/functions/_shared/cloudflare/site-route.ts`
+- **KV route contract (4.3, provisioned):** `supabase/functions/_shared/cloudflare/site-route.ts`
   defines the `site:<hostname>` record, validation, serialization and idempotent
-  write/delete helpers; the Router Worker reads an optional `SITES` KV binding and returns
+  write/delete helpers; the deployed Router Worker reads the `SITES` KV binding and returns
   `404` for missing/invalid routes or a clearly marked “route is active” placeholder.
-  Only published+active pairs produce routes. **No real KV namespace/binding is created or
-  deployed yet**; the production binding is gated.
+  Only published+active pairs produce routes. KV namespace `SITES`
+  (`26478f2dbf904bc0ab15cd358b68e206`) exists and is bound; the server-side write endpoint is
+  still pending, so KV stays empty until wired.
 - **Not built yet:** site content/uploads, deploys, custom domains, billing/payments
   (Phase 11), deployed Workers, DNS records, real Cloudflare R2/KV bindings and hosted
   Supabase deployment. **No demo data, charts, counters or success messages** — nothing is
@@ -452,8 +455,9 @@ main.tsx → App → ErrorBoundary → AppConfigProvider → AppProviders
 ## Cloudflare (server-side foundation and Router Worker scaffold)
 
 Step 3.1 adds the server-side foundation. Step 3.2a adds the Router Worker source and local
-dry-run. **No Cloudflare resources (DNS records, deployed Workers, routes, R2 buckets, KV
-namespaces) are created yet and no real Cloudflare API request is made in tests or CI.**
+dry-run. Step 3.2b deploys the Worker to the `livocal.tech` zone with the
+`*.livocal.tech/*` route and creates the `SITES` KV namespace. Tests and CI never make a
+real Cloudflare API request; deployment is a manual, approved step.
 
 **Server-side credentials** — these are read by Edge Functions / Workers through
 `process.env`, validated with Zod in `supabase/functions/_shared/env.ts`, and must **never**
@@ -484,32 +488,43 @@ requests after 10 seconds by default, and never logs or includes the token in er
 (error text is redacted if Cloudflare ever echoes it). Unit tests mock `fetch`; no real
 network calls are made.
 
-**Router Worker scaffold** — `workers/router/src/router.ts` contains the pure request
-handler: it normalises the `Host` header, accepts only one-level `<label>.<root>` hosts,
-rejects the apex, nested labels, invalid DNS labels and reserved infrastructure labels
-(`app`, `api`, `www`, `admin`, `mail`, `dashboard`, `status`, `cdn`, `support`, `billing`),
-returns a JSON health response on `/__router/health`, a clearly marked placeholder for a
-valid subdomain, and a `404` for everything else. It fails closed with `503` if
-`SITES_ROOT_DOMAIN` is missing or invalid, allows only `GET`/`HEAD`, and never echoes the
-request host. When a `SITES` KV binding exists it reads `site:<hostname>`; only a valid
-active route is served (a clearly marked placeholder until R2 content serving exists),
-while missing/malformed routes return `404`. With no binding it returns the Step 3.2a
-scaffold response. Unit tests (`tests/unit/worker/`) run in Node against real
-`Request`/`Response` objects and an in-memory KV; `pnpm worker:dry-run` proves the bundle
-builds. No deploy, route, DNS or real KV binding exists yet.
+**Router Worker** — `workers/router/src/router.ts` contains the pure request handler: it
+normalises the `Host` header, accepts only one-level `<label>.<root>` hosts, rejects the
+apex, nested labels, invalid DNS labels and reserved infrastructure labels (`app`, `api`,
+`www`, `admin`, `mail`, `dashboard`, `status`, `cdn`, `support`, `billing`), returns a JSON
+health response on `/__router/health`, and a `404` for everything else. It fails closed
+with `503` if `SITES_ROOT_DOMAIN` is missing or invalid, allows only `GET`/`HEAD`, sets
+`Cache-Control: no-store`, and never echoes the request host. With the `SITES` KV binding it
+reads `site:<hostname>`; a valid active route returns a clearly marked placeholder until R2
+content serving exists (Phase 5), while missing or malformed routes return `404`. Unit
+tests (`tests/unit/worker/`) run in Node against real `Request`/`Response` objects and an
+in-memory KV; `pnpm worker:dry-run` proves the bundle builds. The Worker is deployed; see
+below for the live resources.
 
-The wildcard DNS plan (`*` AAAA `100::` proxied + `app`/`api`/`www` records, Worker route
-`*.livocal.tech/*` → Router Worker, one-level subdomain SSL limitation) is documented in
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#10-cloudflare-base-phase-3). Actual DNS/Worker
-setup happens in Steps 3.2b–3.3.
+The live edge is `subdomain-workers` on the `livocal.tech` zone:
 
-**Wrangler scaffold** — `wrangler.toml` at the repository root points at
-`workers/router/src/index.ts` and pins `name = "subdomain-workers"` and
-`compatibility_date = "2026-12-01"`. It contains no `account_id`, `zone_id`, routes,
-bindings or secrets. `pnpm worker:dry-run` bundles the Worker locally (`dist-worker/` is
-git-ignored); there is no deploy script and no Worker is deployed. Step 3.2b adds the
-wildcard DNS records and the `*.livocal.tech/*` route behind explicit approval; Step 3.3
-adds the release pipeline. Wrangler is pinned as a devDependency (`4.173.1`).
+- route `*.livocal.tech/*` (only proxied traffic; DNS-only records such as the Resend
+  CNAMEs under `send.`/`rsend.` bypass the Worker);
+- KV namespace `SITES` (`26478f2dbf904bc0ab15cd358b68e206`) bound as `SITES`;
+- var `SITES_ROOT_DOMAIN=livocal.tech`; `workers_dev = false`, so there is no public
+  `workers.dev` endpoint;
+- the existing proxied `*`/apex/`www` A records were reused — **no new DNS record was
+  created**, because a proxied wildcard already routes traffic to the edge;
+- verified live: `/__router/health` → `200 {"ok":true,"service":"router","status":"ok"}`,
+  unknown/reserved hosts → `404`, a KV write → `200` placeholder, KV delete → `404`;
+- the apex (`livocal.tech`) is not matched by the wildcard route and still returns `522`
+  from the previous origin until the dashboard is deployed.
+
+The wildcard DNS plan and the one-level subdomain SSL limitation are documented in
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#10-cloudflare-base-phase-3). Step 3.3 adds the
+release pipeline.
+
+**Wrangler config** — `wrangler.toml` at the repository root points at
+`workers/router/src/index.ts`, pins `name = "subdomain-workers"` and
+`compatibility_date = "2026-12-01"`, and commits the public `SITES_ROOT_DOMAIN` var, the
+`*.livocal.tech/*` route and the KV binding id (an identifier, not a secret). It contains
+no API token and no account/zone id. `pnpm worker:dry-run` bundles the Worker locally
+(`dist-worker/` is git-ignored). Wrangler is pinned as a devDependency (`4.173.1`).
 
 ## Design system
 

@@ -24,7 +24,7 @@ Two hard constraints shape every plane below:
 | Control plane | Tenancy, auth, metadata, jobs, RLS, consent/audit       | Supabase (Postgres, Auth, RLS, Storage, Edge Functions)                    | **BUILT**: `profiles` table + auth flows (email sign-up/sign-in/sign-out/password reset), tenancy schema (`organizations`, `organization_members`, `invitations`, `platform_admins`) with RLS, DB-enforced RBAC and personal-org trigger, generated types, typed browser client. Tenancy **UI** (org switcher, team management, invitations) is **BUILT** for Steps 2.1-2.2; plans, plan limits (`plans`, `plan_limits`, `check_plan_limit`, `get_plan_limit`) and immutable `audit_logs` with owner/admin read access are **BUILT** for Step 2.4; `sites` + `subdomains` with RLS, plan-limit triggers, integrity checks and audit are **BUILT** for Steps 4.1-4.2; payments/billing (Phase 11), other tables (domains, deployments) and Edge Functions are **PLANNED** |
 | Build plane   | Pull a customer's site, install, build, store artefacts | Cloudflare Workers, Containers, Queues, R2                                 | **PLANNED**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | Serving plane | Serve published sites on subdomains and custom domains  | Cloudflare Workers, R2, KV                                                 | **PLANNED**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| Edge/DNS      | Wildcard DNS, custom-domain validation, certificates    | Cloudflare                                                                 | **BUILT (Steps 3.1–3.2a)**: server-side env validation, API client, Router Worker source + host validation/tests and `wrangler.toml`; **PLANNED**: real DNS records, Worker route/deploy, R2/KV and certificates (Steps 3.2b–3.3, 4.3)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Edge/DNS      | Wildcard DNS, custom-domain validation, certificates    | Cloudflare                                                                 | **BUILT (Steps 3.1–3.2b)**: server-side env validation, API client, Router Worker deployed on `livocal.tech` (`*.livocal.tech/*` route, `SITES` KV binding) and `wrangler.toml`; **PLANNED**: R2 artefact serving, certificates/custom domains (Steps 3.3, 5.x)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | CI            | Typecheck, lint, format, unit tests, build, e2e, RLS    | GitHub Actions                                                             | **BUILT**: `.github/workflows/ci.yml` â€” one sequential `ci` job on push/PR to `main`; local Supabase stack provisioned on the runner                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 
 The dashboard talks to Supabase Auth (`/auth/v1`) and PostgREST (`/rest/v1`) on the local
@@ -478,7 +478,7 @@ Dashboard (`src/features/sites/`):
 Not built: site content/upload, R2, builds, deployments, custom domains, per-subdomain
 serving and DNS — later phases.
 
-### Step 4.3 — KV route contract (local part BUILT; real KV GATED)
+### Step 4.3 — KV route contract and `SITES` namespace (BUILT and PROVISIONED)
 
 - `supabase/functions/_shared/cloudflare/site-route.ts` defines the shared contract:
   key `site:<lower-case-hostname>`, record `{ organizationId, siteId, hostname,
@@ -486,18 +486,19 @@ status: 'active', artifactPrefix|null, updatedAt }`. `buildSiteRoute` returns a 
   only for a published site + active subdomain, validates UUIDs/hostname, and normalizes
   case/trailing dots; `parseSiteRoute` fails closed on malformed/non-active values;
   `syncSiteRoute` idempotently writes or deletes; `deleteSiteRoute` removes a key.
-- The Router Worker now reads an optional `SITES` KV binding (`KVNamespace`-compatible
-  `get(key)`), returns `404` for missing/malformed routes and a clearly marked
-  “route is active” placeholder for a valid route. With no binding it keeps the Step 3.2a
-  scaffold response. KV read failures return `503`, never another tenant's content.
-- `wrangler.toml` documents the binding but still contains no real namespace id; no KV
-  namespace exists. A real staging binding and the server-side write trigger/endpoint are
-  deferred to the approved infrastructure step.
+- The Router Worker reads the `SITES` KV binding (`KVNamespace`-compatible `get(key)`),
+  returns `404` for missing/malformed routes and a clearly marked “route is active”
+  placeholder for a valid route. With no binding it keeps the Step 3.2a scaffold response.
+  KV read failures return `503`, never another tenant's content.
+- `wrangler.toml` binds `SITES` to KV namespace `26478f2dbf904bc0ab15cd358b68e206`
+  (identifier, not a secret). Verified live: KV write → `200` placeholder, KV delete →
+  `404`.
 - Tests: 19 site-route tests (build/parse/serialize/key/sync/delete, idempotency) and
   Router KV lookup tests with an in-memory KV; `pnpm worker:dry-run` passes.
 
-Not built: the real KV namespace/binding, deployment, and automatic writes from the
-control plane (no Edge Function endpoint yet). Content/R2 serving is Phase 5.
+Not built: automatic writes from the control plane (no Edge Function endpoint yet) and
+R2 artefact serving (Phase 5). Until the write path exists, KV stays empty unless seeded
+by an approved admin script.
 
 ## 8. Planned data flow (PLANNED)
 
@@ -626,32 +627,44 @@ ever made to the real Cloudflare API in code paths executed by tests or CI.
 - Because the explicit `app`/`api`/`www` records are also one level under the root, they
   are covered by the same Universal SSL certificate.
 
-### Step 3.2a — Router Worker scaffold (BUILT; real DNS/route PLANNED for 3.2b)
+### Steps 3.2a/3.2b — Router Worker source and deployment (BUILT and DEPLOYED)
 
-**Status: source, tests and local dry-run only.** No Worker is deployed, no route or DNS
-record exists, and no Cloudflare resource is created.
+**Status: source, tests, local dry-run and deployment are complete.** The Worker is live on
+the `livocal.tech` zone; the only DNS records are the pre-existing proxied `*`/apex/`www` A
+records (no new record was created).
 
 - `workers/router/src/router.ts` — pure request handler with `parseSiteHost` and
   `handleRouterRequest`: normalises the `Host` header (case, port, trailing dot), accepts
   only one-level `<label>.<root>` hosts, rejects apex/outside-root/nested/invalid/reserved
   labels, rejects `xn--` punycode labels, fails closed with `503` when `SITES_ROOT_DOMAIN`
   is missing/invalid, allows only `GET`/`HEAD` (`405` otherwise), serves
-  `/__router/health` JSON, returns a clearly marked placeholder for valid subdomains and
-  `404` for everything else without echoing the host.
+  `/__router/health` JSON `{"ok":true,"service":"router","status":"ok"}`, looks up
+  `site:<hostname>` in the `SITES` KV binding and serves a clearly marked placeholder for a
+  valid active route (`404` for missing/malformed routes, `503` on KV errors). Every
+  response sets `Cache-Control: no-store` and `X-Content-Type-Options: nosniff` and never
+  echoes the request host.
 - `workers/router/src/index.ts` — Worker default `fetch` export delegating with
-  `env.SITES_ROOT_DOMAIN`.
-- `wrangler.toml` — `main = "workers/router/src/index.ts"`, still no `account_id`,
-  `zone_id`, routes, bindings or secrets; `wrangler` pinned as devDependency `4.173.1`;
+  `env.SITES_ROOT_DOMAIN` and `env.SITES`.
+- `wrangler.toml` — `name = "subdomain-workers"`, `main = "workers/router/src/index.ts"`,
+  `compatibility_date = "2026-12-01"`, `workers_dev = false`, `[vars]
+SITES_ROOT_DOMAIN = "livocal.tech"`, route `*.livocal.tech/*` on `zone_name =
+"livocal.tech"`, KV binding `SITES = 26478f2dbf904bc0ab15cd358b68e206`. No token or
+  account/zone id is committed. Wrangler is pinned as devDependency `4.173.1`;
   `pnpm worker:dry-run` bundles to git-ignored `dist-worker/`; `pnpm-workspace.yaml`
   records the approved `esbuild`/`workerd` build scripts.
-- `tests/unit/worker/router.test.ts` — 15 tests in the Node environment against real
-  `Request`/`Response` (host parsing, reserved labels, nested subdomains, health, placeholder,
-  404/405/503, HEAD, Worker default export).
-- Docs updated; no database or frontend change.
+- `tests/unit/worker/router.test.ts` + `tests/unit/worker/site-route.test.ts` — 38 tests in
+  the Node environment against real `Request`/`Response` and an in-memory KV (host parsing,
+  reserved labels, nested subdomains, health, placeholder, 404/405/503, HEAD, Worker default
+  export, route record contract/sync/delete).
+- Live verification (deployed version): health `200`, unknown/reserved hosts `404`, KV
+  write → `200` placeholder, KV delete → `404`; the apex is not routed and still returns
+  `522` from the previous origin.
 
-Known gaps: real wildcard DNS records (`*` AAAA `100::` proxied, `app`/`api`/`www`), the
-`*.livocal.tech/*` route and the Worker deploy are gated for Step 3.2b; KV/R2 lookup is
-Steps 4.3/5.3.
+Known gaps: R2 artefact serving (Phase 5), server-side KV write path (an Edge Function that
+calls `syncSiteRoute`), and the Worker release pipeline (Step 3.3). The wildcard DNS record
+already existed and is proxied, so no `*` AAAA `100::` record was needed; `app`/`api`/`www`
+records were not created because the router reserves those labels and the apex host is not
+yet deployed.
 
 ## 11. Non-goals for this step
 

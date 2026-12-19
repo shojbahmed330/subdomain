@@ -1,9 +1,11 @@
 /**
- * Router Worker request handling (Step 3.2 scaffold).
+ * Router Worker request handling.
  *
- * The Router Worker only identifies a one-level subdomain under the configured
- * root domain. Site lookup from KV/R2 arrives in Steps 4.3/5.3. No customer
- * code runs here, and no secret or request host is echoed in error responses.
+ * The Router Worker identifies a one-level subdomain under the configured root
+ * domain and looks up its route in the optional `SITES` KV namespace. Only a
+ * published site with an active subdomain produces a route; everything else is
+ * a 404. R2 artefact serving arrives in Phase 5. No customer code runs here,
+ * and no secret or request host is echoed in error responses.
  */
 
 import {
@@ -152,7 +154,7 @@ export async function handleRouterRequest(
 
   const url = new URL(request.url);
   if (url.pathname === ROUTER_HEALTH_PATH) {
-    const body = JSON.stringify({ ok: true, service: 'router', status: 'scaffold' });
+    const body = JSON.stringify({ ok: true, service: 'router', status: 'ok' });
     return new Response(method === 'HEAD' ? null : body, {
       status: 200,
       headers: baseHeaders('application/json; charset=utf-8'),

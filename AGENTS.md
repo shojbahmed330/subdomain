@@ -9,8 +9,8 @@ Operating rules for any agent (human or AI) working in this repository.
 `https://github.com/shojbahmed330/subdomain` (public) and is deployed later.
 
 Current stack: React, Vite, TypeScript, Tailwind CSS, React Router, TanStack Query,
-React Hook Form, Zod, pnpm, Vitest, Playwright. Supabase and Cloudflare are **planned**
-and must not be added without an approved step.
+React Hook Form, Zod, pnpm, Vitest, Playwright. Supabase runs locally and Cloudflare hosts
+the deployed Router Worker; real resources are added only in approved steps.
 
 Phase 1 status is tracked in [docs/PROGRESS.md](docs/PROGRESS.md); the plan for
 control/build/serving planes is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
@@ -126,15 +126,21 @@ Every completion report must include:
 - Cloudflare rules (Phase 3+): Cloudflare credentials (`CLOUDFLARE_API_TOKEN`,
   `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_ZONE_ID`, `CLOUDFLARE_SITES_ROOT_DOMAIN`) are
   server-side only — never prefix them with `VITE_`, never read them in `src/`, never
-  commit them (`.env.example` has commented placeholders only; use `supabase secrets set`
-  for deployed Edge Functions and a git-ignored local env file for development). Server-side
+  commit them (`.env.example` is a template with empty placeholders only; local values go
+  in git-ignored `.env.local`, Wrangler dev secrets in git-ignored `.dev.vars*`, and
+  `supabase secrets set` for deployed Edge Functions). Never paste a token into chat or a
+  commit; if a secret lands in a tracked file, remove it before pushing and rotate the
+  credential. Server-side
   Edge Function code lives in `supabase/functions/_shared/` and must never be imported from
   `src/` (ESLint `no-restricted-imports` + `tests/unit/cloudflare/import-boundary.test.ts`).
   Never log the Cloudflare API token or include it in error messages/stack traces; the
   client redacts it. Unit tests must mock `fetch` — no real Cloudflare API calls in tests,
-  scripts or CI. `wrangler.toml` must never contain real account/zone ids, routes or
-  bindings unless the approved step adds them; do not create real Cloudflare resources
-  without explicit approval.
+  scripts or CI. Approved Step 3.2b resources in `wrangler.toml`: `name =
+"subdomain-workers"`, `workers_dev = false`, public var `SITES_ROOT_DOMAIN =
+"livocal.tech"`, route `*.livocal.tech/*` on `zone_name = "livocal.tech"`, and KV binding
+  `SITES = 26478f2dbf904bc0ab15cd358b68e206` (an identifier, not a secret). Account/zone
+  ids and the API token must never be committed; new DNS/Worker/R2/KV resources still
+  require explicit approval.
 - Router Worker rules (Step 3.2+): the Worker accepts only one-level `<label>.<root>`
   hosts, rejects apex/nested/invalid/reserved/punycode labels, fails closed when
   `SITES_ROOT_DOMAIN` is missing/invalid, never echoes request hosts or secrets, and never

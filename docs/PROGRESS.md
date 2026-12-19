@@ -692,6 +692,39 @@ Design notes:
 Known gaps / next: Step 3.2b applies staging wildcard DNS + route + deploy behind explicit
 approval; Step 3.3 adds the release pipeline.
 
+## Step 3.2b — Router Worker deploy and route (complete)
+
+**Status: deployed on the `livocal.tech` zone with explicit approval; live smoke verified.
+No new DNS record was created (the zone already had proxied `*`/apex/`www` A records).**
+
+Shipped:
+
+- [x] `wrangler.toml` — `name = "subdomain-workers"`, `workers_dev = false`, `[vars]
+SITES_ROOT_DOMAIN = "livocal.tech"`, route `*.livocal.tech/*` (`zone_name =
+livocal.tech`), KV binding `SITES = 26478f2dbf904bc0ab15cd358b68e206`; no account/zone
+      id or token committed
+- [x] `pnpm exec wrangler deploy` → version `bf087419-db8e-46ea-b00d-67adc13e1e61`; health
+      response updated to `{"ok":true,"service":"router","status":"ok"}` in a second deploy
+      (`41a5a21b-0bc0-470f-be38-ff6e579c47bf`)
+- [x] KV namespace `SITES` created and bound; live round-trip: KV put → `200` placeholder,
+      KV delete → `404`
+- [x] Verified live: health `200`, unknown host `404`, reserved hosts `404`, apex
+      `livocal.tech` not routed (still `522` from the old origin)
+- [x] 38 Worker tests pass; `pnpm check` green; docs updated
+
+Design notes:
+
+- **DNS reused, not created:** the pre-existing proxied `*.livocal.tech` A record sends
+  traffic to the edge; the Worker route intercepts it before the (currently dead) origin.
+  `app`/`api`/`www` are reserved in the Worker and need no record yet.
+- **`workers_dev = false`:** no public `workers.dev` endpoint; only zoned traffic is served.
+- **`Cache-Control: no-store`** on every response; no stale routing can be cached.
+- **DNS-only records** (Resend/DMARC/DKIM under `smartward.livocal.tech`) are unproxied and
+  bypass the Worker entirely.
+
+Known gaps / next: R2 artefact serving (Phase 5); server-side KV write path; Step 3.3
+release pipeline.
+
 ## Step 4.1 — Sites and subdomains schema, RLS and plan limits (complete)
 
 **Status: complete locally and in CI. No site content, upload or serving path exists yet.**
@@ -774,10 +807,11 @@ Design notes / deviations:
 Known gaps: no rename/archive UI yet (API supports `updateSite`); no site content or
 deployments; KV/serving and uploads are later steps.
 
-## Step 4.3 — KV route contract and Router lookup (local part complete)
+## Step 4.3 — KV route contract and Router lookup (KV + lookup complete; write path pending)
 
-**Status: contract + Worker lookup + tests complete. No real KV namespace/binding is
-created, no Worker is deployed, and no control-plane write path is wired yet.**
+**Status: contract, Worker lookup, real KV namespace `SITES`
+(`26478f2dbf904bc0ab15cd358b68e206`), binding and live round-trip verified on the deployed
+Worker. No control-plane write endpoint is wired yet.**
 
 Shipped:
 
@@ -785,31 +819,29 @@ Shipped:
       `SiteRouteRecord`/`SiteRouteInput`, `buildSiteRoute` (published+active only, UUID and
       hostname validation, normalization), `parseSiteRoute` (fail closed), `serialize`,
       `syncSiteRoute` (idempotent write/delete), `deleteSiteRoute`
-- [x] Router Worker now reads an optional `SITES` KV binding; missing/malformed routes return
-      `404`, a valid route returns the clearly marked “route is active” placeholder, KV
-      errors return `503`, and no binding keeps the Step 3.2a scaffold response
-- [x] `wrangler.toml` documents the future `SITES` binding but contains no real namespace id
+- [x] Router Worker reads the `SITES` KV binding; missing/malformed routes return `404`, a
+      valid route returns the clearly marked “route is active” placeholder, KV errors
+      return `503`, and no binding keeps the Step 3.2a scaffold response
+- [x] KV namespace `SITES` created and bound in `wrangler.toml`; live verification through
+      the deployed Worker: put → `200` placeholder, delete → `404`
 - [x] Tests: 19 site-route tests + 4 Router KV tests (in-memory KV; no network); full Worker
       suite now 38 tests
 - [x] Docs updated
 
 Known gaps / next:
 
-- Real KV namespace creation, binding id, deployment and environment separation are gated.
-- No Edge Function endpoint writes KV yet; `syncSiteRoute` is ready for the approved server
-  path. Until then the Worker returns 404 for a valid host with no real binding.
+- No Edge Function endpoint writes KV yet; `syncSiteRoute` is ready for the server path.
+  Until then KV stays empty (unknown hosts → 404) unless seeded by an approved admin script.
+- KV rebuild/repair runbook from Postgres is not written yet.
 - R2 artefact serving is Phase 5.
 
 ## Next steps (planned)
 
-- **Step 3.2b — Cloudflare staging DNS and Worker route (approval gate)**: create wildcard
-  `*` AAAA `100::` proxied plus `app`/`api`/`www` records, route `*.livocal.tech/*` to the
-  Router Worker, deploy and verify externally.
 - **Step 3.3 — Worker release pipeline**: PR dry-run, protected deploy, health check,
   version capture and rollback.
-- **Step 4.3 — KV provisioning and Router lookup**: create/choose staging KV, define the
-  idempotent hostname→site record, sync from server-side code, update the Router Worker,
-  and verify create/publish/disable/delete end-to-end. No per-subdomain DNS call.
+- **Step 4.3 remainder — server-side KV sync endpoint**: Edge Function/Worker that calls
+  `syncSiteRoute` on site publish / subdomain activate/disable/release, plus KV rebuild
+  runbook and end-to-end test.
 - **Phase 5+**: content ingestion/R2, build plane, deployments, custom domains, dashboard
   completion, hardening, billing (Phase 11) and launch.
 - **Step 3.2b/3.3** remain gated on Cloudflare account/zone approval.
