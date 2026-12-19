@@ -29,6 +29,7 @@
     "verify:tenancy": "node scripts/verify-tenancy-rls.mjs",
     "rebuild:kv": "node --env-file-if-exists=.env.local scripts/rebuild-site-routes.mjs",
     "rebuild:kv:apply": "node --env-file-if-exists=.env.local scripts/rebuild-site-routes.mjs --apply",
+    "check:kv": "node --env-file-if-exists=.env.local scripts/check-site-routes.mjs",
     "worker:dry-run": "wrangler deploy --dry-run --outdir dist-worker --env=\"\"",
     "worker:dry-run:staging": "wrangler deploy --dry-run --outdir dist-worker --env staging",
     "check": "pnpm run typecheck && pnpm run lint && pnpm run format:check && pnpm run test && pnpm run build"

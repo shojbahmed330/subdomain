@@ -113,6 +113,46 @@ API: list keys, then (only with `--apply`) put/delete values. There are no DNS c
      host returns `404`; `/__router/health` returns the health JSON.
    - No DNS change is expected or needed.
 
+### Drift / orphan check
+
+`pnpm check:kv` is a **read-only** drift check for the `SITES` namespace. It loads the
+Postgres snapshot with the service-role key, lists the existing `site:` key names and reads
+the values of active route keys to compare them with the values rebuilt from Postgres. It
+never writes KV, calls DNS or prints KV values, tokens, service-role keys or response
+bodies.
+
+- **Required server-side env:** the same variables as `rebuild:kv`, loaded from `.env.local`
+  or the shell and never printed: `CLOUDFLARE_API_TOKEN` (Workers KV Storage read on the
+  account), `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_ZONE_ID`,
+  `CLOUDFLARE_SITES_ROOT_DOMAIN`, `CLOUDFLARE_SITES_KV_NAMESPACE_ID`, `SUPABASE_URL` and
+  `SUPABASE_SERVICE_ROLE_KEY`.
+- **Command:**
+
+  ```bash
+  pnpm check:kv
+  ```
+
+- **Output:** `Mode: check`, the counts of active routes, missing routes, mismatched values
+  and orphan keys, then one line per finding using key names only (`missing <key>`,
+  `mismatch <key>`, `orphan <key>`).
+- **Findings:**
+  - **missing** — a published site with an active subdomain has no `site:<hostname>` KV
+    entry (a DB route without a KV entry / orphan DB row).
+  - **mismatch** — the KV key exists but its stored value differs from the value rebuilt
+    from Postgres (stale KV value).
+  - **orphan** — an existing `site:` KV key has no matching published+active DB route
+    (disabled, reserved, deleted or absent row).
+- **Exit codes:** `0` when no drift is found (`No route drift detected.`); `1` when drift is
+  found (`Drift detected: run pnpm rebuild:kv for a dry-run plan, then an approved pnpm rebuild:kv:apply.`)
+  or the check fails (`check-site-routes failed: <message>`, naming only variables/rules,
+  never values or secrets).
+- **Approval:** reading a hosted Supabase project or hosted Cloudflare KV namespace
+  requires explicit human approval of the exact target, just like the rebuild dry run.
+  Production databases are off-limits without approval.
+- **Remediation:** resolve drift only through the existing flow above — review the
+  `pnpm rebuild:kv` dry-run plan, obtain approval for the exact target, run
+  `pnpm rebuild:kv:apply`, then re-run `pnpm check:kv` to confirm no drift remains.
+
 ### Failure, rollback and recovery
 
 - **Partial apply failure:** fix the transient cause (network/timeout/API permission) and
