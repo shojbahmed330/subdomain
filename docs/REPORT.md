@@ -44,7 +44,7 @@ forward-looking plans see [ARCHITECTURE.md](ARCHITECTURE.md); for per-step notes
 
 - `pnpm install --frozen-lockfile` — exit 0
 - `pnpm check` — typecheck, ESLint (`--max-warnings 0`), Prettier check, Vitest
-  **36 files / 436 tests passed**, production build succeeded
+  **37 files / 443 tests passed**, production build succeeded
 - `pnpm worker:dry-run` — exit 0 (Worker unchanged); `pnpm worker:dry-run:staging` — exit 0
   (prints Wrangler's expected warning that the top-level `kv_namespaces` binding is not
   inherited until an approved staging KV namespace is added)
@@ -141,12 +141,13 @@ supabase/
     cloudflare/site-route-sync.ts / site-route-rebuild.ts  per-site sync and deterministic rebuild planner/applier
     cloudflare/site-route-snapshot.ts  shared operator Postgres snapshot loader (rebuild + check CLIs)
     cloudflare/site-route-reconcile.ts read-only KV/DB drift check (missing/mismatch/orphan, key names only)
+    cloudflare/site-route-check-output.ts  check:kv stdout/exit-code formatter (counts/key names only)
   functions/sync-site-route/  Edge Function HTTP handler, Supabase gateway and Deno entry (not deployed)
   README.md                   local Supabase notes and rules
 wrangler.toml                 Workers config: production route/KV + isolated [env.staging]
 workers/router/               deployed Router Worker source + smoke-check/release-log helpers
 tests/
-  unit/                       Vitest + React Testing Library (36 files, 436 tests)
+  unit/                       Vitest + React Testing Library (37 files, 443 tests)
   e2e/                        Playwright (7 spec files, 27 tests) + support helpers
 ```
 
@@ -702,7 +703,7 @@ Local work delivered:
 - **Read-only `getKvValue` (`42a0f03`):** `CloudflareClient.getKvValue(namespaceId, key)`
   GETs raw KV value text (empty string valid; 404 → `null`; API/transport errors throw typed
   errors with the token redacted; blank namespace/empty key rejected before fetch). 7 new
-  mocked tests in `tests/unit/cloudflare/client.test.ts` (24 total in that file).
+  mocked tests in `tests/unit/cloudflare/client.test.ts` (25 total in that file).
 - **Shared snapshot loader (`f3a35e7`):** `supabase/functions/_shared/cloudflare/site-route-snapshot.ts`
   exports `readSupabaseOperatorConfig` and `loadSiteRouteSnapshot` (keyset pagination, row
   validation, static errors, 10 s timeout, service-role env); `scripts/rebuild-site-routes.mjs`
@@ -728,12 +729,24 @@ Local work delivered:
   approval. `README`, `AGENTS`, `ARCHITECTURE`, `PROGRESS`, `ROADMAP`, this report and
   the plan checkboxes updated.
 
-Verification (local Supabase stack; results are recorded in the §1 verification snapshot
-and green CI run `50550227736`):
-`pnpm check` green with **36 files / 436 unit tests** (34 / 399 before), **27 Playwright**
+Verification (final deferred-minor hardening; results recorded in the §1 verification
+snapshot):
+`pnpm check` green with **37 files / 443 unit tests** (36 / 436 before hardening),
+**27 Playwright**
 tests, **13/13** profile RLS, **136/136** tenancy checks (133 + 3 concurrency),
 `pnpm worker:dry-run` and `pnpm worker:dry-run:staging` exit 0,
 `node scripts/check-site-routes.mjs --help` exit 0. All tests are local/mocked.
+
+**Deferred-minor hardening (Step 4.4A follow-up):** shared fetch/timeout/error helpers in
+`CloudflareClient` (timeout now covers body reads; `getKvValue` body-read timeout maps to
+`CloudflareRequestError`; `Accept: text/plain` and redaction assertions added); snapshot
+loader uses an explicit fetch outcome (no throw/undefined conflation) and tests default
+fetch, `MAX_PAGES` overflow and the exact 10 s timeout; reconciliation reads use bounded
+concurrency 8 while preserving deterministic key order and tests derive canonical values
+via `buildSiteRoute`/`serializeSiteRoute` plus custom prefix forwarding; `verify-tenancy`
+concurrency details report precondition errors and share an org bootstrap helper; the
+`check:kv` output/exit-code formatter has automated tests. Totals: **37 files / 443 tests**
+(+7; Cloudflare suite 10 files / 137 tests), 136/136 tenancy, 27 e2e, 13/13 RLS.
 
 Not run / still pending: full staging e2e (create org/site/subdomain → publish fixture →
 request hostname → correct content; switch tenant → no leakage) and live staging
@@ -910,19 +923,21 @@ cache entries; mutations invalidate the affected org queries and refresh organiz
 
 ## 9. Testing and CI details
 
-- **Unit/integration (Vitest + React Testing Library, jsdom):** 36 files / 436 tests - env
+- **Unit/integration (Vitest + React Testing Library, jsdom):** 37 files / 443 tests - env
   schema, routing, error boundary, config error screen, mobile drawer, auth schemas/API/
   provider/guards/pages/redirects, organizations schemas/API/error mapping/provider/
   switcher/team page/invitation page, dashboard overview/shell, sites schemas/API/slug
   generation, Cloudflare server env validation (incl. KV namespace id), Cloudflare API
   client (mocked fetch; DNS + KV put/get/delete/list pagination/limits/redaction; 7 new
   `getKvValue` tests), site-route KV contract/sync/delete/root check, KV store adapter,
-  rebuild planner/applier/runner, shared operator snapshot loader (21 new tests),
-  read-only reconciliation module (9 new tests), `sync-site-route` handler and gateway
-  (mocked deps/fetch), Router Worker host/KV tests (Node environment), Worker smoke
-  checks (mocked fetch), release-log parsing, release configuration invariants (staging
-  isolation, no ids/tokens, PR dry-run only, protected workflow/rollback shape) and the
-  server-side import boundary. Cloudflare test directory is 9 files / 130 tests.
+  rebuild planner/applier/runner, shared operator snapshot loader (23 tests, default fetch,
+  page limit, timeout), read-only reconciliation module (11 tests incl. bounded read
+  concurrency/prefix/canonical fixtures), drift-check output formatter (2 tests),
+  `sync-site-route` handler and gateway (mocked deps/fetch), Router Worker host/KV tests
+  (Node environment), Worker smoke checks (mocked fetch), release-log parsing, release
+  configuration invariants (staging isolation, no ids/tokens, PR dry-run only, protected
+  workflow/rollback shape) and the server-side import boundary. Cloudflare test directory
+  is 10 files / 137 tests.
 - **E2E (Playwright, Chromium, real local Supabase):** 27 tests across `landing`,
   `dashboard` (desktop + 360px mobile keyboard drawer and overflow), `not-found`,
   `auth` (sign-up/sign-in/wrong password/sign-out/forgot/reset guard/callback/360px),

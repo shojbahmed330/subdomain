@@ -572,7 +572,8 @@ namespace, validates row shapes, site/organization integrity and the configured 
 domain, then plans a `put` for every published site + active subdomain and a `delete` for
 every other `site:` key. Keys outside the `site:` prefix are never touched. `pnpm
 rebuild:kv` is the default dry-run (reads only, no KV writes); `pnpm rebuild:kv:apply`
-requires explicit approval of the target account/namespace. Applying is idempotent and
+requires explicit approval of the exact target Supabase project, Cloudflare account and
+KV namespace (production databases are never accessed or modified). Applying is idempotent and
 safe to re-run after a partial failure. Output shows only mode, counts and key names — no
 values, tokens or keys. Full procedure and rollback in
 [docs/RUNBOOKS.md](docs/RUNBOOKS.md).

@@ -978,8 +978,9 @@ Shipped (Step 4.4A):
       value text (empty string is a valid value), 404 returns `null`, other API errors and
       timeouts/network failures throw typed errors with the token redacted, and blank
       namespace/empty key are rejected before any request. 7 new mocked tests in
-      `tests/unit/cloudflare/client.test.ts` (24 tests in that file). No value or token is
-      logged.
+      `tests/unit/cloudflare/client.test.ts` (24 tests at Step 4.4A; 25 after deferred-minor
+      hardening, which shares fetch/timeout/error helpers and covers body-read timeouts).
+      No value or token is logged.
 - [x] **Task 3 — shared operator snapshot loader (`f3a35e7`):**
       `supabase/functions/_shared/cloudflare/site-route-snapshot.ts` exports
       `readSupabaseOperatorConfig` and `loadSiteRouteSnapshot` (keyset pagination, row
@@ -1017,7 +1018,8 @@ Verification evidence (local Supabase stack running; final local results are rec
 the `docs/REPORT.md` verification snapshot and green CI run `50550227736`):
 
 - `pnpm check` — typecheck, lint (`--max-warnings 0`), Prettier (`format:check`), Vitest
-  **36 files / 436 tests**, build succeeded
+  **37 files / 443 tests** (36 / 436 at Step 4.4A completion + 7 deferred-hardening
+  tests), build succeeded
 - `pnpm test:e2e` — **27 Playwright tests** passed, 0 skipped
 - `pnpm verify:rls` — **13/13** profile RLS checks passed
 - `pnpm verify:tenancy` — **136/136** tenancy checks passed (133 existing + 3 concurrency)
@@ -1058,6 +1060,29 @@ Known gaps / next (gated):
   document the evidence after staging is provisioned. Live KV stays empty until an approved
   `pnpm rebuild:kv:apply` or staging wiring. Production databases are never accessed or
   modified.
+
+## Step 4.4A deferred-minor hardening (complete)
+
+All deferred minors from the Step 4.4A reviews were resolved in a follow-up hardening pass:
+
+- **Client (`client.ts`):** shared `fetchWithTimeout` + error helpers remove the duplicated
+  fetch/timeout/envelope mapping; the timeout now stays active through body reads, so a
+  stalled KV value body maps to `CloudflareRequestError('timeout')`; unreadable non-2xx
+  message assertions and `Accept: text/plain` are pinned in tests.
+- **Snapshot loader (`site-route-snapshot.ts`):** explicit fetch outcome removes the
+  throw/undefined conflation; tests cover omitted `fetchImpl` (global fetch), `MAX_PAGES`
+  overflow fail-closed and the exact 10 s timeout.
+- **Reconciliation (`site-route-reconcile.ts`):** KV reads run with bounded concurrency 8
+  while preserving deterministic key order; tests derive canonical expected values from
+  `buildSiteRoute`/`serializeSiteRoute`, cover custom `prefix` forwarding and assert the
+  concurrency cap.
+- **Drift-check output (`site-route-check-output.ts`):** exact clean/drift stdout lines and
+  exit codes (`0`/`1`) are unit-tested (2 tests) and reused by `scripts/check-site-routes.mjs`.
+- **Tenancy script (`verify-tenancy-rls.mjs`):** concurrency checks now report precondition
+  error details and share a `createOrgWithOwner` helper (still 136/136 checks).
+- **Docs:** README `rebuild:kv:apply` approval wording names the Supabase project, Cloudflare
+  account and KV namespace. Totals after hardening: **37 files / 443 tests** (Cloudflare 10
+  files / 137 tests); 136/136 tenancy, 27 e2e, 13/13 RLS.
 
 ## Next steps (planned)
 

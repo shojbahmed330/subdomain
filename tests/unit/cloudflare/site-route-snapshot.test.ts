@@ -247,6 +247,33 @@ describe('readSupabaseOperatorConfig', () => {
 });
 
 describe('loadSiteRouteSnapshot', () => {
+  it('uses the global fetch and a 10s timeout when fetchImpl is omitted', async () => {
+    const mock = mockFetchByTable({});
+    vi.stubGlobal('fetch', mock);
+    const timeoutSpy = vi.spyOn(AbortSignal, 'timeout');
+
+    const snapshot = await loadSiteRouteSnapshot(CONFIG);
+
+    expect(snapshot).toEqual({ sites: [], subdomains: [] });
+    expect(mock).toHaveBeenCalledTimes(2);
+    expect(timeoutSpy).toHaveBeenCalledWith(10_000);
+  });
+
+  it('fails closed when one table exceeds the page limit', async () => {
+    const mock = mockFetchByTable({
+      sites: () => jsonResponse([VALID_SITE_ROW]),
+    });
+
+    const error = await rejectionOf(loadSiteRouteSnapshot(CONFIG, mock));
+
+    expect(error).toBeInstanceOf(Error);
+    const message = (error as Error).message;
+    expect(message).toBe('Loading sites exceeded the page limit.');
+    expect(message).not.toContain(SERVICE_ROLE_KEY);
+    expect((error as Error).cause).toBeUndefined();
+    expect(callsForTable(mock, 'sites')).toHaveLength(1000);
+  });
+
   it('keyset-paginates sites and subdomains, sends auth headers and maps rows', async () => {
     const mock = mockFetchByTable({
       sites: (url) => {

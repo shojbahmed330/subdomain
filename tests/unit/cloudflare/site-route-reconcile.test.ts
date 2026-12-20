@@ -1,7 +1,14 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
 
-import { checkSiteRoutes } from '../../../supabase/functions/_shared/cloudflare/site-route-reconcile';
+import {
+  checkSiteRoutes,
+  SITE_ROUTE_CHECK_READ_CONCURRENCY,
+} from '../../../supabase/functions/_shared/cloudflare/site-route-reconcile';
+import {
+  buildSiteRoute,
+  serializeSiteRoute,
+} from '../../../supabase/functions/_shared/cloudflare/site-route';
 import {
   SiteRouteIntegrityError,
   type SiteRouteSyncSite,
@@ -21,14 +28,17 @@ const PUBLISHED_SITE: SiteRouteSyncSite = {
 };
 
 function canonicalRouteValue(hostname: string, updatedAt = UPDATED_AT): string {
-  return JSON.stringify({
+  const record = buildSiteRoute({
     organizationId: ORG_ID,
     siteId: SITE_ID,
     hostname,
-    status: 'active',
+    siteStatus: PUBLISHED_SITE.status,
+    subdomainStatus: 'active',
     artifactPrefix: null,
     updatedAt,
   });
+  if (record === null) throw new Error('Expected a routable published+active fixture');
+  return serializeSiteRoute(record);
 }
 
 function subdomain(
@@ -177,6 +187,75 @@ describe('checkSiteRoutes', () => {
     });
     expect(readValue).toHaveBeenCalledTimes(1);
     expect(readValue).toHaveBeenCalledWith('site:shop.livocal.tech');
+  });
+
+  it('forwards a custom prefix when filtering orphan keys', async () => {
+    const values = new Map<string, string>([
+      ['site:shop.livocal.tech', canonicalRouteValue('shop.livocal.tech')],
+    ]);
+    const readValue = vi.fn((key: string) => Promise.resolve(values.get(key) ?? null));
+
+    const report = await checkSiteRoutes({
+      sites: [PUBLISHED_SITE],
+      subdomains: [subdomain({ hostname: 'shop.livocal.tech' })],
+      existingKeys: [
+        'alt:orphan.livocal.tech',
+        'site:shop.livocal.tech',
+        'site:outside-prefix-orphan.livocal.tech',
+      ],
+      rootDomain: ROOT_DOMAIN,
+      prefix: 'alt:',
+      readValue,
+    });
+
+    expect(report).toEqual({
+      activeRoutes: 1,
+      missingKeys: [],
+      mismatchedKeys: [],
+      orphanKeys: ['alt:orphan.livocal.tech'],
+      checkedValues: 1,
+      drift: true,
+    });
+    expect(readValue.mock.calls).toEqual([['site:shop.livocal.tech']]);
+  });
+
+  it('bounds concurrent KV reads while preserving deterministic key order', async () => {
+    const subdomains = Array.from({ length: 20 }, (_, index) =>
+      subdomain({
+        id: `555555${index.toString(16).padStart(2, '0')}-5555-4555-8555-555555555555`,
+        hostname: `site-${String(index).padStart(2, '0')}.livocal.tech`,
+      }),
+    );
+    const existingKeys = subdomains.map((entry) => `site:${entry.hostname}`);
+    let active = 0;
+    let maxActive = 0;
+    const readValue = vi.fn((key: string) => {
+      active += 1;
+      maxActive = Math.max(maxActive, active);
+      const index = subdomains.findIndex((entry) => `site:${entry.hostname}` === key);
+      return new Promise<string | null>((resolve) => {
+        queueMicrotask(() => {
+          active -= 1;
+          if (index === 5) resolve(null);
+          else if (index === 12) resolve('stale-value');
+          else resolve(canonicalRouteValue(subdomains[index]?.hostname ?? 'unknown.livocal.tech'));
+        });
+      });
+    });
+
+    const report = await checkSiteRoutes({
+      sites: [PUBLISHED_SITE],
+      subdomains,
+      existingKeys,
+      rootDomain: ROOT_DOMAIN,
+      readValue,
+    });
+
+    expect(maxActive).toBe(SITE_ROUTE_CHECK_READ_CONCURRENCY);
+    expect(report.checkedValues).toBe(20);
+    expect(report.missingKeys).toEqual(['site:site-05.livocal.tech']);
+    expect(report.mismatchedKeys).toEqual(['site:site-12.livocal.tech']);
+    expect(report.drift).toBe(true);
   });
 
   it('propagates readValue failures', async () => {

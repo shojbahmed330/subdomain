@@ -27,6 +27,11 @@ export interface SiteRouteDriftReport {
   readonly drift: boolean;
 }
 
+/** Maximum concurrent KV value reads during one reconciliation check. */
+export const SITE_ROUTE_CHECK_READ_CONCURRENCY = 8;
+
+type ReadOutcome = 'ok' | 'missing' | 'mismatch';
+
 export async function checkSiteRoutes(input: CheckSiteRoutesInput): Promise<SiteRouteDriftReport> {
   const plan = planSiteRouteRebuild({
     sites: input.sites,
@@ -37,31 +42,44 @@ export async function checkSiteRoutes(input: CheckSiteRoutesInput): Promise<Site
   });
 
   const existingKeys = new Set(input.existingKeys);
+  const puts = plan.puts;
+  const outcomes: Array<ReadOutcome | undefined> = new Array<ReadOutcome | undefined>(puts.length);
+  let checkedValues = 0;
+  let nextIndex = 0;
+
+  async function worker(): Promise<void> {
+    for (;;) {
+      const index = nextIndex;
+      nextIndex += 1;
+      const put = puts[index];
+      if (put === undefined) return;
+      if (!existingKeys.has(put.key)) {
+        outcomes[index] = 'missing';
+        continue;
+      }
+      checkedValues += 1;
+      const value = await input.readValue(put.key);
+      outcomes[index] = value === null ? 'missing' : value === put.value ? 'ok' : 'mismatch';
+    }
+  }
+
+  const workerCount = Math.min(SITE_ROUTE_CHECK_READ_CONCURRENCY, puts.length);
+  await Promise.all(Array.from({ length: workerCount }, () => worker()));
+
   const missingKeys: string[] = [];
   const mismatchedKeys: string[] = [];
-  let checkedValues = 0;
-
-  for (const put of plan.puts) {
-    if (!existingKeys.has(put.key)) {
-      missingKeys.push(put.key);
-      continue;
-    }
-
-    checkedValues += 1;
-    const value = await input.readValue(put.key);
-    if (value === null) {
-      missingKeys.push(put.key);
-      continue;
-    }
-    if (value !== put.value) {
-      mismatchedKeys.push(put.key);
-    }
+  for (let index = 0; index < puts.length; index += 1) {
+    const put = puts[index];
+    if (put === undefined) continue;
+    const outcome = outcomes[index];
+    if (outcome === 'missing') missingKeys.push(put.key);
+    else if (outcome === 'mismatch') mismatchedKeys.push(put.key);
   }
 
   const orphanKeys = [...plan.deletes];
 
   return {
-    activeRoutes: plan.puts.length,
+    activeRoutes: puts.length,
     missingKeys,
     mismatchedKeys,
     orphanKeys,

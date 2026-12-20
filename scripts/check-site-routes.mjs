@@ -27,6 +27,7 @@
  */
 import { createCloudflareClient } from '../supabase/functions/_shared/cloudflare/client.ts';
 import { SITE_ROUTE_KEY_PREFIX } from '../supabase/functions/_shared/cloudflare/site-route.ts';
+import { buildSiteRouteCheckOutput } from '../supabase/functions/_shared/cloudflare/site-route-check-output.ts';
 import { checkSiteRoutes } from '../supabase/functions/_shared/cloudflare/site-route-reconcile.ts';
 import {
   loadSiteRouteSnapshot,
@@ -86,23 +87,9 @@ async function main() {
     readValue: (key) => client.getKvValue(cloudflare.sitesKvNamespaceId, key),
   });
 
-  console.log('Mode: check');
-  console.log(`Active routes: ${report.activeRoutes}`);
-  console.log(`Missing KV routes (orphan DB rows): ${report.missingKeys.length}`);
-  console.log(`Mismatched KV values: ${report.mismatchedKeys.length}`);
-  console.log(`Orphan KV keys: ${report.orphanKeys.length}`);
-  for (const key of report.missingKeys) console.log(`  missing ${key}`);
-  for (const key of report.mismatchedKeys) console.log(`  mismatch ${key}`);
-  for (const key of report.orphanKeys) console.log(`  orphan ${key}`);
-
-  if (report.drift) {
-    console.log(
-      'Drift detected: run pnpm rebuild:kv for a dry-run plan, then an approved pnpm rebuild:kv:apply.',
-    );
-    process.exitCode = 1;
-  } else {
-    console.log('No route drift detected.');
-  }
+  const output = buildSiteRouteCheckOutput(report);
+  for (const line of output.lines) console.log(line);
+  process.exitCode = output.exitCode;
 }
 
 main().catch((error) => {

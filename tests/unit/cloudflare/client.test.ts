@@ -533,6 +533,7 @@ describe('CloudflareClient', () => {
     );
     expect(init.method).toBe('GET');
     expect(header(init, 'Authorization')).toBe(`Bearer ${API_TOKEN}`);
+    expect(header(init, 'Accept')).toBe('text/plain');
     expect(url).not.toContain(API_TOKEN);
     expect(log).not.toHaveBeenCalled();
     expect(warn).not.toHaveBeenCalled();
@@ -596,20 +597,59 @@ describe('CloudflareClient', () => {
 
   it('getKvValue throws CloudflareApiError for an unreadable non-2xx response', async () => {
     const mock = fetchMock();
+    const bodyMarker = 'unreadable-error-body-marker';
     mock.mockResolvedValue({
       ok: false,
       status: 502,
       text: () => Promise.resolve(''),
-      json: () => Promise.reject(new SyntaxError('Unexpected token <')),
+      json: () => Promise.reject(new SyntaxError(bodyMarker)),
     } as unknown as Response);
 
-    await expect(
-      createClient().getKvValue('c'.repeat(32), 'site:myshop.livocal.tech'),
-    ).rejects.toMatchObject({
+    let caught: unknown;
+    try {
+      await createClient().getKvValue('c'.repeat(32), 'site:myshop.livocal.tech');
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toMatchObject({
       name: 'CloudflareApiError',
       status: 502,
       codes: [],
+      message: 'Cloudflare API returned an unexpected response (HTTP 502)',
     });
+    expect((caught as Error).message).not.toContain(bodyMarker);
+    expect((caught as Error).message).not.toContain(API_TOKEN);
+  });
+
+  it('getKvValue aborts a stalled body read as a timeout error', async () => {
+    const mock = fetchMock();
+    mock.mockImplementationOnce((_input: RequestInfo | URL, init?: RequestInit) =>
+      Promise.resolve({
+        ok: true,
+        status: 200,
+        text: () =>
+          new Promise<string>((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () => {
+              reject(new DOMException('aborted while reading', 'AbortError'));
+            });
+          }),
+      } as unknown as Response),
+    );
+
+    let caught: unknown;
+    try {
+      await createClient({ timeoutMs: 25 }).getKvValue('c'.repeat(32), 'site:myshop.livocal.tech');
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(CloudflareRequestError);
+    const timeoutError = caught as CloudflareRequestError;
+    expect(timeoutError.kind).toBe('timeout');
+    expect(timeoutError.message).toContain('timed out after 25ms');
+    expect(timeoutError.message).not.toContain(API_TOKEN);
+    expect(callAt(mock, 0).init.signal?.aborted).toBe(true);
   });
 
   it('getKvValue rejects an empty key and a whitespace namespace id', async () => {

@@ -1921,15 +1921,20 @@ check(
 // inserts from both passing the plan-limit check. The creator's owner membership
 // is added by an AFTER INSERT trigger, so organizations are created without
 // RETURNING and fetched with a follow-up SELECT.
-const concurrencyOrgSlug = `conc-${runId}`;
-const createConcurrencyOrg = await userA.client
-  .from('organizations')
-  .insert({ name: 'Concurrency Org', slug: concurrencyOrgSlug });
-const concurrencyOrg = await userA.client
-  .from('organizations')
-  .select('id')
-  .eq('slug', concurrencyOrgSlug)
-  .maybeSingle();
+async function createOrgWithOwner(name, slug) {
+  const inserted = await userA.client.from('organizations').insert({ name, slug });
+  const lookedUp = await userA.client
+    .from('organizations')
+    .select('id')
+    .eq('slug', slug)
+    .maybeSingle();
+  return { inserted, lookedUp };
+}
+
+const { inserted: createConcurrencyOrg, lookedUp: concurrencyOrg } = await createOrgWithOwner(
+  'Concurrency Org',
+  `conc-${runId}`,
+);
 const concResults = await Promise.all([
   userA.client
     .from('sites')
@@ -1954,6 +1959,9 @@ const concSuccesses = concResults.filter((result) => result.error === null);
 const concLimitErrors = concResults.filter((result) =>
   /Plan limit reached for websites/.test(result.error?.message ?? ''),
 );
+const concUnexpectedSiteError = concResults
+  .map((result) => result.error?.message ?? '')
+  .find((message) => message.length > 0 && !/Plan limit reached for websites/.test(message));
 check(
   'concurrent site inserts cannot exceed the free plan website limit',
   createConcurrencyOrg.error === null &&
@@ -1961,7 +1969,7 @@ check(
     concSuccesses.length === 1 &&
     concLimitErrors.length === 1 &&
     concSuccesses[0]?.data?.id !== undefined,
-  `success=${concSuccesses.length} limit=${concLimitErrors.length}`,
+  `success=${concSuccesses.length} limit=${concLimitErrors.length} orgErr=${createConcurrencyOrg.error?.message ?? concurrencyOrg.error?.message ?? 'none'} otherErr=${concUnexpectedSiteError ?? 'none'}`,
 );
 
 const concSubdomainResults = await Promise.all([
@@ -1990,34 +1998,27 @@ const concSubdomainSuccesses = concSubdomainResults.filter((result) => result.er
 const concSubdomainLimitErrors = concSubdomainResults.filter((result) =>
   /Plan limit reached for subdomains/.test(result.error?.message ?? ''),
 );
+const concUnexpectedSubdomainError = concSubdomainResults
+  .map((result) => result.error?.message ?? '')
+  .find((message) => message.length > 0 && !/Plan limit reached for subdomains/.test(message));
 check(
   'concurrent subdomain inserts cannot exceed the free plan subdomains limit',
   concSubdomainSuccesses.length === 1 &&
     concSubdomainLimitErrors.length === 1 &&
     concSubdomainSuccesses[0]?.data?.id !== undefined,
-  `success=${concSubdomainSuccesses.length} limit=${concSubdomainLimitErrors.length}`,
+  `success=${concSubdomainSuccesses.length} limit=${concSubdomainLimitErrors.length} otherErr=${concUnexpectedSubdomainError ?? 'none'}`,
 );
 
 // The lock is per organization, so concurrent inserts into two different
 // fresh organizations (each with free-plan website capacity) must both succeed.
-const crossOrgASlug = `conc-org-a-${runId}`;
-const crossOrgBSlug = `conc-org-b-${runId}`;
-const createCrossOrgA = await userA.client
-  .from('organizations')
-  .insert({ name: 'Concurrency Org A', slug: crossOrgASlug });
-const createCrossOrgB = await userA.client
-  .from('organizations')
-  .insert({ name: 'Concurrency Org B', slug: crossOrgBSlug });
-const crossOrgA = await userA.client
-  .from('organizations')
-  .select('id')
-  .eq('slug', crossOrgASlug)
-  .maybeSingle();
-const crossOrgB = await userA.client
-  .from('organizations')
-  .select('id')
-  .eq('slug', crossOrgBSlug)
-  .maybeSingle();
+const { inserted: createCrossOrgA, lookedUp: crossOrgA } = await createOrgWithOwner(
+  'Concurrency Org A',
+  `conc-org-a-${runId}`,
+);
+const { inserted: createCrossOrgB, lookedUp: crossOrgB } = await createOrgWithOwner(
+  'Concurrency Org B',
+  `conc-org-b-${runId}`,
+);
 const crossOrgResults = await Promise.all([
   userA.client
     .from('sites')
@@ -2039,6 +2040,15 @@ const crossOrgResults = await Promise.all([
     .single(),
 ]);
 const crossOrgSuccesses = crossOrgResults.filter((result) => result.error === null);
+const crossOrgOrgError = [
+  createCrossOrgA.error,
+  createCrossOrgB.error,
+  crossOrgA.error,
+  crossOrgB.error,
+].find((error) => error !== null);
+const crossOrgSiteError = crossOrgResults
+  .map((result) => result.error?.message ?? '')
+  .find((message) => message.length > 0);
 check(
   'concurrent inserts in different organizations do not block each other',
   createCrossOrgA.error === null &&
@@ -2047,7 +2057,7 @@ check(
     crossOrgB.error === null &&
     crossOrgSuccesses.length === 2 &&
     crossOrgResults.every((result) => result.data?.id !== undefined),
-  `success=${crossOrgSuccesses.length}`,
+  `success=${crossOrgSuccesses.length} orgErr=${crossOrgOrgError?.message ?? 'none'} siteErr=${crossOrgSiteError ?? 'none'}`,
 );
 
 // Audit failure resilience: temporarily break the audit insert for member.invited

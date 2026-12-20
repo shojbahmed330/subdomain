@@ -81,10 +81,12 @@ async function fetchPage(
   serviceRoleKey: string,
   fetchImpl: typeof fetch,
 ): Promise<unknown> {
-  let response: Response | undefined;
-  let failureName = 'UnknownError';
+  type FetchOutcome =
+    | { readonly ok: true; readonly response: Response }
+    | { readonly ok: false; readonly errorName: string };
+  let outcome: FetchOutcome;
   try {
-    response = await fetchImpl(url, {
+    const response = await fetchImpl(url, {
       headers: {
         apikey: serviceRoleKey,
         Authorization: `Bearer ${serviceRoleKey}`,
@@ -92,12 +94,17 @@ async function fetchPage(
       },
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
+    outcome = { ok: true, response };
   } catch (error) {
-    failureName = error instanceof Error ? error.name : 'UnknownError';
+    outcome = {
+      ok: false,
+      errorName: error instanceof Error && error.name.length > 0 ? error.name : 'UnknownError',
+    };
   }
-  if (response === undefined) {
-    throw new Error(`Supabase request failed (${failureName}).`);
+  if (!outcome.ok) {
+    throw new Error(`Supabase request failed (${outcome.errorName}).`);
   }
+  const { response } = outcome;
   if (!response.ok) {
     throw new Error(`Supabase request failed (HTTP ${response.status}).`);
   }

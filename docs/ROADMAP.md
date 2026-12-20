@@ -77,7 +77,7 @@ The repository already has a working rhythm. Every step keeps it:
 | Phase 3, Step 3.3      | Protected Worker release/rollback workflow, staging environment separation, smoke script, version capture, runbook                                                               | **BUILT** (approved release pending)        | `.github/workflows/worker-release.yml`, `wrangler.toml` `[env.staging]`, 75 worker tests, `docs/RUNBOOKS.md` §3                      |
 | Phase 4, Steps 4.1–4.2 | Sites/subdomains schema, RLS, plan-limit triggers, audit, sites API + list/detail UI, 38 unit + 1 e2e test                                                                       | **DONE**                                    | Migration `20261215140000_add_sites_subdomains.sql`; 133 tenancy checks; `src/features/sites/`                                       |
 | Phase 4, Step 4.3      | KV route contract + `SITES` namespace + Router lookup + server-side sync Edge Function source + rebuild CLI/runbook (end-to-end wiring pending)                                  | **PARTIAL**                                 | `site-route.ts`, `sync-site-route/`, `rebuild:kv`, 34 files / 399 unit tests; deploy/client invocation pending                       |
-| Phase 4, Step 4.4      | Serving integration and limit audit — concurrent plan-limit proof (3 checks), read-only KV/DB reconciliation check (`pnpm check:kv`) + runbook; full staging serving e2e pending | **PARTIAL** (local done; staging e2e gated) | `scripts/verify-tenancy-rls.mjs` (136 checks), `scripts/check-site-routes.mjs`, `site-route-reconcile.ts`; 36 files / 436 unit tests |
+| Phase 4, Step 4.4      | Serving integration and limit audit — concurrent plan-limit proof (3 checks), read-only KV/DB reconciliation check (`pnpm check:kv`) + runbook; full staging serving e2e pending | **PARTIAL** (local done; staging e2e gated) | `scripts/verify-tenancy-rls.mjs` (136 checks), `scripts/check-site-routes.mjs`, `site-route-reconcile.ts`; 37 files / 443 unit tests |
 
 ### 2.2 What exists in the repository today
 
@@ -143,7 +143,7 @@ The repository already has a working rhythm. Every step keeps it:
 
 **Verification and delivery:**
 
-- 436 unit tests in 36 files; 27 Playwright tests; 136 tenancy checks (133 + 3 concurrency
+- 443 unit tests in 37 files; 27 Playwright tests; 136 tenancy checks (133 + 3 concurrency
   checks in Step 4.4A); 13 profile RLS checks.
 - One sequential GitHub Actions `ci` job: frozen install → `pnpm check` → `pnpm worker:dry-run`
   → local Supabase → migration reset → e2e → RLS → tenancy → cleanup.
@@ -465,6 +465,14 @@ No production or hosted resource was touched.
       target; production Cloudflare resources require explicit human approval).
 - [x] Docs and housekeeping updated (`README`, `AGENTS`, `ARCHITECTURE`, `PROGRESS`,
       `REPORT`, this roadmap, plan checkboxes; `.superpowers` in `.prettierignore`).
+- [x] Deferred-minor hardening follow-up: shared fetch/timeout/error helpers in
+      `CloudflareClient` (timeout covers body reads; `getKvValue` body-read timeout maps to
+      `CloudflareRequestError`); explicit fetch outcome in the snapshot loader plus
+      default-fetch, page-limit and 10 s timeout tests; bounded concurrency 8 with
+      deterministic key order, canonical fixtures and custom-prefix tests in reconciliation;
+      `site-route-check-output.ts` + unit tests pin `check:kv` clean/drift stdout and exit
+      codes; tenancy concurrency details report precondition errors; totals **37 files / 443
+      unit tests** (Cloudflare 10 files / 137 tests).
 - [x] No production or hosted resource touched: all tests local/mocked; live `check:kv` /
       `rebuild:kv` not run against real KV.
 

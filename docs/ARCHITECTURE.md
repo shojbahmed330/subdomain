@@ -73,6 +73,7 @@ supabase/
     cloudflare/kv-store.ts / site-route-sync.ts / site-route-rebuild.ts  KV adapter, per-site sync, rebuild planner/applier
     cloudflare/site-route-snapshot.ts  shared operator Postgres snapshot loader (service-role REST, pagination)
     cloudflare/site-route-reconcile.ts read-only KV/DB drift check (missing/mismatch/orphan, key names only)
+    cloudflare/site-route-check-output.ts  check:kv output and exit-code formatter (counts/key names only)
   functions/sync-site-route/  Edge Function HTTP handler, Supabase gateway and Deno serve entry (not deployed)
 scripts/check-site-routes.mjs  read-only KV route drift check CLI (pnpm check:kv; exit 0 clean / 1 drift)
 scripts/rebuild-site-routes.mjs  operator-only KV rebuild CLI (dry-run default, --apply gate, shared snapshot loader)
@@ -536,8 +537,8 @@ nosniff`; CORS only for the exact `DASHBOARD_URL` origin. Server env adds requir
   mapping), `sync-gateway.test.ts` (10 incl. timeout, malformed responses, RBAC), plus
   expanded Cloudflare client tests for KV put/delete/list pagination/malformed/repeated
   cursor/limit validation. Full unit suite was 31 files / 370 tests at Step 4.3 (34 files /
-  399 tests after the Step 3.3 Worker release tests; 36 files / 436 tests after Step
-  4.4A). No real network calls.
+  399 tests after the Step 3.3 Worker release tests; 36 files / 436 tests after Step 4.4A;
+  37 files / 443 tests after the Step 4.4A deferred-minor hardening). No real network calls.
 
 Not yet done / gated: `sync-site-route` has not been deployed to a hosted Supabase
 project and the dashboard does not call it after site/subdomain mutations; local Edge
@@ -556,17 +557,24 @@ staging integration (Step 4.4). Live KV stays empty until an approved
   required no migration. `pnpm verify:tenancy` passes 136/136.
 - **Read-only client method:** `CloudflareClient.getKvValue(namespaceId, key)` GETs a raw
   KV value — HTTP 200 returns text (empty string is valid), 404 returns `null`, other
-  errors/timeouts/network failures throw typed errors with the token redacted; 7 new tests
-  in `tests/unit/cloudflare/client.test.ts` (24 tests in that file).
+  errors/timeouts/network failures throw typed errors with the token redacted; 8 new tests
+  in `tests/unit/cloudflare/client.test.ts` (25 tests in that file), including a stalled
+  body-read timeout and `Accept: text/plain` assertion.
 - **Shared snapshot loader:** `supabase/functions/_shared/cloudflare/site-route-snapshot.ts`
   exports `readSupabaseOperatorConfig` and `loadSiteRouteSnapshot` (keyset pagination, row
   validation, static errors, 10 s timeout); both `scripts/rebuild-site-routes.mjs` and
-  `scripts/check-site-routes.mjs` use it. 21 new tests.
+  `scripts/check-site-routes.mjs` use it. 23 tests (default fetch, page-limit overflow,
+  exact timeout and network failures).
 - **Reconciliation module:** `supabase/functions/_shared/cloudflare/site-route-reconcile.ts`
   exports `checkSiteRoutes` (reuses `planSiteRouteRebuild`; returns `activeRoutes`,
   `missingKeys`, `mismatchedKeys`, `orphanKeys`, `checkedValues`, `drift`; reads only
-  desired active route keys; reports key names/counts only, never values; ignores keys
-  outside the `site:` prefix). 9 new tests.
+  desired active route keys with bounded concurrency 8 while preserving deterministic order;
+  reports key names/counts only, never values; ignores keys outside the `site:` prefix).
+  11 tests (canonical fixtures derived with `buildSiteRoute`/`serializeSiteRoute`, custom
+  prefix forwarding, bounded concurrency).
+- **Drift-check output formatter:** `site-route-check-output.ts` builds the exact clean/drift
+  stdout lines and exit codes (`0`/`1`), covered by
+  `tests/unit/cloudflare/site-route-check-output.test.ts` (2 tests).
 - **Read-only CLI + runbook:** `scripts/check-site-routes.mjs` + `pnpm check:kv` loads the
   Postgres snapshot, lists `site:` keys, compares route values via `getKvValue`, prints
   `Mode: check`, active routes, missing/mismatched/orphan counts and key names only, exits
@@ -575,7 +583,12 @@ staging integration (Step 4.4). Live KV stays empty until an approved
   env, findings, exit codes, hosted read approval, remediation via the existing dry-run →
   approved apply flow). `AGENTS.md` records the same rules; `.superpowers` (git-ignored
   SDD scratch) is added to `.prettierignore`.
-- **Tests and counts:** full unit suite 36 files / 436 tests (34 / 399 before Step 4.4A),
+- **Tests and counts:** full unit suite 37 files / 443 tests (36 / 436 after Step 4.4A;
+  34 / 399 before); the deferred-minor hardening added 7 tests (body-read timeout +
+  redaction assertion in `client.test.ts` (25 tests), default-fetch/page-limit/timeout tests
+  in `site-route-snapshot.test.ts` (23), bounded-concurrency/prefix/canonical-fixture tests
+  in `site-route-reconcile.test.ts` (11), and `site-route-check-output.test.ts` (2) pinning
+  clean/drift CLI output + exit codes).
   27 Playwright tests, 13/13 profile RLS, 136/136 tenancy; `pnpm worker:dry-run` and
   `pnpm worker:dry-run:staging` pass; `node scripts/check-site-routes.mjs --help` exits 0.
   All tests are local/mocked; no hosted or production resource was touched and no live

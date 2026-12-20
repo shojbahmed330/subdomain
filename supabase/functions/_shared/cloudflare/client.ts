@@ -202,6 +202,82 @@ export class CloudflareClient {
     return envelope.result;
   }
 
+  private timeoutError(): CloudflareRequestError {
+    return new CloudflareRequestError(
+      'timeout',
+      `Cloudflare API request timed out after ${this.timeoutMs}ms`,
+    );
+  }
+
+  private mapFetchError(error: unknown, aborted: boolean): CloudflareRequestError {
+    if (aborted) return this.timeoutError();
+    const name = error instanceof Error ? error.name : '';
+    if (name === 'AbortError' || name === 'TimeoutError') return this.timeoutError();
+    return new CloudflareRequestError(
+      'network',
+      'Unable to reach the Cloudflare API. Please try again.',
+    );
+  }
+
+  private unexpectedResponseError(status: number): CloudflareApiError {
+    return new CloudflareApiError(
+      `Cloudflare API returned an unexpected response (HTTP ${status})`,
+      { status },
+    );
+  }
+
+  private apiErrorFromEnvelope(status: number, payload: RawCloudflareEnvelope): CloudflareApiError {
+    const errors = parseErrorDetails(payload.errors).map((error) => ({
+      code: error.code,
+      message: this.redactToken(error.message),
+    }));
+    const detail =
+      errors.length > 0
+        ? errors.map((error) => `${error.code}: ${error.message}`).join('; ')
+        : `HTTP ${status}`;
+    return new CloudflareApiError(`Cloudflare API error (${status}): ${detail}`, {
+      status,
+      errors,
+    });
+  }
+
+  /**
+   * Runs a fetch and consumes its response while the same timeout stays active
+   * for headers and body reads. Transport failures and timeouts map to
+   * `CloudflareRequestError` without echoing the token or request data.
+   */
+  private async fetchWithTimeout<T>(
+    url: URL,
+    init: Omit<RequestInit, 'signal'>,
+    consume: (response: Response, signal: AbortSignal) => Promise<T>,
+  ): Promise<T> {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => {
+      controller.abort();
+    }, this.timeoutMs);
+    const fetchImplementation: typeof fetch =
+      this.fetchImpl ?? ((input, requestInit) => globalThis.fetch(input, requestInit));
+    try {
+      let response: Response;
+      try {
+        response = await fetchImplementation(url.toString(), {
+          ...init,
+          signal: controller.signal,
+        });
+      } catch (error) {
+        throw this.mapFetchError(error, controller.signal.aborted);
+      }
+      try {
+        return await consume(response, controller.signal);
+      } catch (error) {
+        if (controller.signal.aborted) throw this.timeoutError();
+        throw error;
+      }
+    } finally {
+      clearTimeout(timeoutId);
+    }
+  }
+
   private async requestEnvelope<T>(
     method: HttpMethod,
     path: string,
@@ -216,82 +292,36 @@ export class CloudflareClient {
       }
     }
 
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => {
-      controller.abort();
-    }, this.timeoutMs);
-    const fetchImplementation: typeof fetch =
-      this.fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
+    const init: RequestInit = {
+      method,
+      headers: {
+        Authorization: `Bearer ${this.apiToken}`,
+        'Content-Type': options.rawBody?.contentType ?? 'application/json',
+        Accept: 'application/json',
+      },
+    };
+    if (options.rawBody !== undefined) {
+      init.body = options.rawBody.text;
+    } else if (options.body !== undefined) {
+      init.body = JSON.stringify(options.body);
+    }
 
-    let response: Response;
-    try {
-      const init: RequestInit = {
-        method,
-        headers: {
-          Authorization: `Bearer ${this.apiToken}`,
-          'Content-Type': options.rawBody?.contentType ?? 'application/json',
-          Accept: 'application/json',
-        },
-        signal: controller.signal,
-      };
-      if (options.rawBody !== undefined) {
-        init.body = options.rawBody.text;
-      } else if (options.body !== undefined) {
-        init.body = JSON.stringify(options.body);
+    return this.fetchWithTimeout<EnvelopeResult<T>>(url, init, async (response, signal) => {
+      let payload: unknown;
+      try {
+        payload = await response.json();
+      } catch {
+        if (signal.aborted) throw this.timeoutError();
+        payload = undefined;
       }
-      response = await fetchImplementation(url.toString(), init);
-    } catch (error) {
-      if (controller.signal.aborted) {
-        throw new CloudflareRequestError(
-          'timeout',
-          `Cloudflare API request timed out after ${this.timeoutMs}ms`,
-        );
+      if (!isRawCloudflareEnvelope(payload)) {
+        throw this.unexpectedResponseError(response.status);
       }
-      const name = error instanceof Error ? error.name : '';
-      if (name === 'AbortError' || name === 'TimeoutError') {
-        throw new CloudflareRequestError(
-          'timeout',
-          `Cloudflare API request timed out after ${this.timeoutMs}ms`,
-        );
+      if (!payload.success || !response.ok) {
+        throw this.apiErrorFromEnvelope(response.status, payload);
       }
-      throw new CloudflareRequestError(
-        'network',
-        'Unable to reach the Cloudflare API. Please try again.',
-      );
-    } finally {
-      clearTimeout(timeoutId);
-    }
-
-    let payload: unknown;
-    try {
-      payload = await response.json();
-    } catch {
-      payload = undefined;
-    }
-
-    if (!isRawCloudflareEnvelope(payload)) {
-      throw new CloudflareApiError(
-        `Cloudflare API returned an unexpected response (HTTP ${response.status})`,
-        { status: response.status },
-      );
-    }
-
-    if (!payload.success || !response.ok) {
-      const errors = parseErrorDetails(payload.errors).map((error) => ({
-        code: error.code,
-        message: this.redactToken(error.message),
-      }));
-      const detail =
-        errors.length > 0
-          ? errors.map((error) => `${error.code}: ${error.message}`).join('; ')
-          : `HTTP ${response.status}`;
-      throw new CloudflareApiError(`Cloudflare API error (${response.status}): ${detail}`, {
-        status: response.status,
-        errors,
-      });
-    }
-
-    return { result: payload.result as T, resultInfo: payload.result_info };
+      return { result: payload.result as T, resultInfo: payload.result_info };
+    });
   }
 
   /** GET /user/tokens/verify — returns the API token status. */
@@ -377,83 +407,41 @@ export class CloudflareClient {
 
   private async requestKvValueText(path: string): Promise<string | null> {
     const url = new URL(`${this.baseUrl}${path}`);
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => {
-      controller.abort();
-    }, this.timeoutMs);
-    const fetchImplementation: typeof fetch =
-      this.fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
-
-    let response: Response;
-    try {
-      response = await fetchImplementation(url.toString(), {
+    return this.fetchWithTimeout<string | null>(
+      url,
+      {
         method: 'GET',
         headers: {
           Authorization: `Bearer ${this.apiToken}`,
           Accept: 'text/plain',
         },
-        signal: controller.signal,
-      });
-    } catch (error) {
-      if (controller.signal.aborted) {
-        throw new CloudflareRequestError(
-          'timeout',
-          `Cloudflare API request timed out after ${this.timeoutMs}ms`,
-        );
-      }
-      const name = error instanceof Error ? error.name : '';
-      if (name === 'AbortError' || name === 'TimeoutError') {
-        throw new CloudflareRequestError(
-          'timeout',
-          `Cloudflare API request timed out after ${this.timeoutMs}ms`,
-        );
-      }
-      throw new CloudflareRequestError(
-        'network',
-        'Unable to reach the Cloudflare API. Please try again.',
-      );
-    } finally {
-      clearTimeout(timeoutId);
-    }
+      },
+      async (response, signal) => {
+        if (response.status === 404) {
+          return null;
+        }
+        if (response.status === 200) {
+          try {
+            return await response.text();
+          } catch {
+            if (signal.aborted) throw this.timeoutError();
+            throw this.unexpectedResponseError(200);
+          }
+        }
 
-    if (response.status === 404) {
-      return null;
-    }
-    if (response.status === 200) {
-      try {
-        return await response.text();
-      } catch {
-        throw new CloudflareApiError('Cloudflare API returned an unexpected response (HTTP 200)', {
-          status: 200,
-        });
-      }
-    }
-
-    let payload: unknown;
-    try {
-      payload = await response.json();
-    } catch {
-      payload = undefined;
-    }
-    if (!isRawCloudflareEnvelope(payload)) {
-      throw new CloudflareApiError(
-        `Cloudflare API returned an unexpected response (HTTP ${response.status})`,
-        { status: response.status },
-      );
-    }
-
-    const errors = parseErrorDetails(payload.errors).map((error) => ({
-      code: error.code,
-      message: this.redactToken(error.message),
-    }));
-    const detail =
-      errors.length > 0
-        ? errors.map((error) => `${error.code}: ${error.message}`).join('; ')
-        : `HTTP ${response.status}`;
-    throw new CloudflareApiError(`Cloudflare API error (${response.status}): ${detail}`, {
-      status: response.status,
-      errors,
-    });
+        let payload: unknown;
+        try {
+          payload = await response.json();
+        } catch {
+          if (signal.aborted) throw this.timeoutError();
+          payload = undefined;
+        }
+        if (!isRawCloudflareEnvelope(payload)) {
+          throw this.unexpectedResponseError(response.status);
+        }
+        throw this.apiErrorFromEnvelope(response.status, payload);
+      },
+    );
   }
 
   /**
