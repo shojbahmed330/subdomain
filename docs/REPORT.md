@@ -2,8 +2,8 @@
 
 **Date:** 2026-12-15 (updated 2026-12-20)
 **Repository:** `https://github.com/shojbahmed330/subdomain` (branch `main`)
-**Latest feature commit:** `d492534` — _feat(ops): prove concurrent plan limits and add kv reconciliation check_ (see git log)
-**CI status on that commit:** verified green — CI run `50550227736`
+**Latest feature commit:** `45cdeb9` — _fix(kv): resolve step 4.4a deferred minors and harden checks_ (see git log)
+**CI status on that commit:** verified green — CI run `50614058298`
 
 This document is the consolidated record of everything built so far: Phase 1
 (Foundation, Steps 1.1–1.4), Phase 2 (Tenancy, Steps 2.1–2.4) and Phase 3/4
@@ -55,8 +55,8 @@ forward-looking plans see [ARCHITECTURE.md](ARCHITECTURE.md); for per-step notes
   66 existing + 41 Step 2.4 + 26 Step 4.1)
 - `node scripts/check-site-routes.mjs --help` — exit 0 (usage text); live `pnpm check:kv`
   deliberately **NOT RUN** (hosted reads require explicit approval; unit coverage mocked)
-- GitHub Actions `ci` job — **success** on `d492534` (CI run `50550227736`; see header
-  and §9)
+- GitHub Actions `ci` job — **success** on `45cdeb9` (CI run `50614058298`; Step 4.4A
+  `d492534` was run `50550227736`; see header and §9)
 
 ---
 
@@ -957,10 +957,11 @@ cache entries; mutations invalidate the affected org queries and refresh organiz
   environments, smoke + rollback; no pull-request trigger).
 - **CI runs successfully verified:** `49364110778`, `49364707418`, `49378841980`,
   `49388269880`, `49396899960`, `50515883525`, `50518703330`, `50525708640`,
-  `50526089940`, `50532388702`, `50550227736` — all conclusion **success** on their
+  `50526089940`, `50532388702`, `50550227736`, `50614058298` — all conclusion **success** on their
   respective commits (`50515883525` domain rename, `50518703330` Step 3.2b,
   `50525708640` Step 4.3b, `50526089940` Step 4.3b docs follow-up, `50532388702` Step 3.3,
-  `50550227736` Step 4.4A; the first attempt of `50532388702` hit a transient GitHub runner
+  `50550227736` Step 4.4A, `50614058298` Step 4.4A deferred-minor hardening; the first
+  attempt of `50532388702` hit a transient GitHub runner
   port 54422 conflict during `supabase start`, and its rerun passed all steps).
 
 ---
@@ -992,6 +993,7 @@ cache entries; mutations invalidate the affected org queries and refresh organiz
 | `44d4169`          | 2026-12-20 | feat(kv): add server-side site route sync, KV client methods and rebuild cli              |
 | `8a11e79`          | 2026-12-20 | ci(worker): add protected worker release pipeline with staging separation and rollback    |
 | `d492534`          | 2026-12-20 | feat(ops): prove concurrent plan limits and add kv reconciliation check                   |
+| `45cdeb9`          | 2026-12-20 | fix(kv): resolve step 4.4a deferred minors and harden checks                              |
 
 ---
 
